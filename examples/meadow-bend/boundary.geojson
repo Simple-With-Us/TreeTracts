@@ -1,0 +1,12 @@
+{
+  "type": "Feature",
+  "properties": {
+    "synthetic": true
+  },
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [[0.001, 0.001], [0.003, 0.001], [0.003, 0.004], [0.001, 0.003], [0.001, 0.001]]
+    ]
+  }
+}

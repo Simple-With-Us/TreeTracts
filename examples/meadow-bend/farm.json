@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "farm_id": "farm_meadow_bend",
+  "slug": "meadow-bend",
+  "name": "Meadow Bend (Fictional)",
+  "revision": 1,
+  "area_term": "tract",
+  "units": {
+    "area": "acres",
+    "distance": "feet",
+    "height": "feet"
+  },
+  "areas": [
+    {
+      "id": "sample-tract",
+      "name": "Sample Tract",
+      "boundary": "boundary.geojson"
+    }
+  ],
+  "layers": [],
+  "figures": []
+}
