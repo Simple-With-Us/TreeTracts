@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "farm_id": "farm_stone_creek",
+  "slug": "stone-creek",
+  "name": "Stone Creek (Fictional)",
+  "revision": 1,
+  "area_term": "parcel",
+  "units": { "area": "hectares", "distance": "meters", "height": "meters" },
+  "areas": [
+    { "id": "north", "name": "North Parcel", "boundary": "north.geojson" }
+  ],
+  "layers": [
+    {
+      "id": "north-contours",
+      "kind": "outlines",
+      "title": "North Parcel Contours",
+      "file": "contours.geojson",
+      "date": "2024-02-28",
+      "end_date": "2024-03-01",
+      "legend": "Synthetic contours in meters above a local reference level"
+    }
+  ],
+  "figures": []
+}

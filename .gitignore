@@ -60,3 +60,30 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Local builds and test results
+.DS_Store
+DerivedData/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.mobileprovision
+
+# Working copies of flight exports and independent review submissions
+/flights/
+/fieldwork/
+/review-data/
+/px-*/
