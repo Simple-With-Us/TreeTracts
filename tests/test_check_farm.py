@@ -79,6 +79,80 @@ class CheckFarmTests(unittest.TestCase):
                 with self.assertRaisesRegex(PackageError, "portable package-relative"):
                     check_farm(self.package)
 
+    def test_requires_exact_spelling_of_each_component_on_disk(self):
+        maps = self.package / "Maps"
+        maps.mkdir()
+        (maps / "Survey.csv").touch()
+        for path in ("maps/Survey.csv", "Maps/survey.csv"):
+            with self.subTest(path=path):
+                self.farm["layers"] = [{"id": "survey", "kind": "table", "title": "Survey", "file": path}]
+                self.save_manifest()
+                with self.assertRaisesRegex(PackageError, "exact on-disk spelling"):
+                    check_farm(self.package)
+
+        # Rename through a third name so a case-insensitive filesystem also stores the new spelling.
+        renamed = self.package / "temporary-manifest"
+        self.manifest.rename(renamed)
+        renamed.rename(self.package / "FARM.JSON")
+        with self.assertRaisesRegex(PackageError, "farm.json.*exact on-disk spelling"):
+            check_farm(self.package)
+
+    def test_boundary_and_layer_cannot_reference_case_only_file_variants(self):
+        alternate = self.package / "Boundary.geojson"
+        if not alternate.exists():
+            shutil.copy(self.package / "boundary.geojson", alternate)
+        self.farm["layers"] = [
+            {"id": "overlay", "kind": "outlines", "title": "Overlay", "file": alternate.name},
+        ]
+        self.save_manifest()
+        with self.assertRaisesRegex(PackageError, "conflicting with referenced file"):
+            check_farm(self.package)
+
+    def test_directory_prefixes_share_a_spelling_across_areas_and_layers(self):
+        maps = self.package / "Maps"
+        maps.mkdir()
+        shutil.copy(self.package / "boundary.geojson", maps)
+        other = self.package / "maps"
+        other.mkdir(exist_ok=True)
+        (other / "survey.csv").touch()
+        self.farm["areas"][0]["boundary"] = "Maps/boundary.geojson"
+        self.farm["layers"] = [{"id": "survey", "kind": "table", "title": "Survey", "file": "maps/survey.csv"}]
+        self.save_manifest()
+        with self.assertRaisesRegex(PackageError, "conflicting with referenced directory"):
+            check_farm(self.package)
+
+    def test_a_directory_cannot_also_name_a_file(self):
+        maps = self.package / "Maps"
+        maps.mkdir()
+        shutil.copy(self.package / "boundary.geojson", maps)
+        self.farm["areas"][0]["boundary"] = "Maps/boundary.geojson"
+        alternate = self.package / "maps"
+        if not alternate.exists():
+            alternate.touch()
+        for name in ("maps", "Maps"):
+            with self.subTest(name=name):
+                self.farm["layers"] = [{"id": "survey", "kind": "table", "title": "Survey", "file": name}]
+                self.save_manifest()
+                with self.assertRaisesRegex(PackageError, "as a file, conflicting with referenced directory"):
+                    check_farm(self.package)
+
+        self.farm["areas"][0]["boundary"] = "boundary.geojson"
+        self.farm["layers"][0]["file"] = "boundary.geojson/overlay.csv"
+        self.save_manifest()
+        with self.assertRaisesRegex(PackageError, "as a directory, conflicting with referenced file"):
+            check_farm(self.package)
+
+    def test_areas_and_layers_can_reuse_the_same_exact_path(self):
+        folder = self.package / "Maps"
+        folder.mkdir()
+        shutil.copy(self.package / "boundary.geojson", folder)
+        boundary = "Maps/boundary.geojson"
+        self.farm["areas"][0]["boundary"] = boundary
+        self.farm["areas"].append({**self.farm["areas"][0], "id": "second-area"})
+        self.farm["layers"] = [{"id": "overlay", "kind": "outlines", "title": "Overlay", "file": boundary}]
+        self.save_manifest()
+        self.assertEqual(check_farm(self.package), self.farm)
+
     def test_rejects_symlinked_reference_components(self):
         outside = self.scratch / "outside.geojson"
         shutil.copy(EXAMPLE / "boundary.geojson", outside)

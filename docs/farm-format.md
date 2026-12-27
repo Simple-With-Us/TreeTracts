@@ -60,6 +60,6 @@ Each figure has `id`, `title`, `value`, `unit`, `source`, and `method` fields. 
 
 ## Move Or Add Farms
 
-Move the entire package directory to keep its manifest and assets together.  Use forward slashes for file paths.  Each segment starts with an ASCII letter or digit and can contain letters, digits, periods, underscores, and hyphens.  Paths with trailing periods, Windows device names, or symbolic links are invalid.  Run the checker against a stable local directory.
+Move the entire package directory to keep its manifest and assets together.  Use forward slashes for file paths.  Each segment starts with an ASCII letter or digit and can contain letters, digits, periods, underscores, and hyphens.  Spell every file and directory exactly as it appears on disk.  Each directory entry must have a single spelling and serve as either a file or a directory across the manifest, areas, and layers.  For example, `Maps/a.csv` and `maps/b.csv` conflict, as do the file `Maps` and the directory in `maps/b.csv`.  Multiple areas or layers may reuse the same file with its exact spelling.  Paths with trailing periods, Windows device names, or symbolic links are invalid.  Run the checker against a stable local directory.
 
 For another farm, create a separate directory with its own `farm.json`, globally distinct farm ID and slug, and a revision starting at `1`.  Keep its assets inside that directory and run the checker on it independently.  The checker validates one farm per invocation.

@@ -71,25 +71,51 @@ def record_id(value, label, seen):
     seen[value] = label
 
 
-def package_file(root, value, label):
-    nonempty_text(value, label)
-    components = value.split("/")
-    if any(
-        not PATH_COMPONENT.fullmatch(part) or part.split(".")[0].lower() in WINDOWS_DEVICES
-        for part in components
-    ):
-        raise PackageError(f"{label} must be a portable package-relative file path")
+class PackageFiles:
+    """Resolve references in one portable namespace shared by the manifest, areas and layers."""
 
-    path = root
-    for component in components:
-        path /= component
-        if path.is_symlink():
-            raise PackageError(f"{label} must not use a symbolic link")
-    if not path.is_file():
-        raise PackageError(f"{label} does not name a regular file: {value!r}")
-    if not path.resolve().is_relative_to(root.resolve()):
-        raise PackageError(f"{label} resolves outside the package")
-    return path
+    def __init__(self, root):
+        self.root = root
+        self.entries = {}
+        self.references = {}
+
+    def file(self, value, label):
+        nonempty_text(value, label)
+        components = value.split("/")
+        if any(
+            not PATH_COMPONENT.fullmatch(part) or part.split(".")[0].lower() in WINDOWS_DEVICES
+            for part in components
+        ):
+            raise PackageError(f"{label} must be a portable package-relative file path")
+
+        path = self.root
+        for index, name in enumerate(components):
+            kind = "file" if index == len(components) - 1 else "directory"
+            key = (path, name.casefold())
+            previous_name, previous_kind = self.references.setdefault(key, (name, kind))
+            if previous_name != name or previous_kind != kind:
+                raise PackageError(
+                    f"{label} uses {name!r} as a {kind}, conflicting with referenced "
+                    f"{previous_kind} {previous_name!r} in the same directory"
+                )
+
+            if path not in self.entries:
+                if not path.is_dir():
+                    raise PackageError(f"{label} does not name a regular file: {value!r}")
+                self.entries[path] = {entry.name for entry in path.iterdir()}
+            if name not in self.entries[path]:
+                raise PackageError(
+                    f"{label} does not name a regular file with exact on-disk spelling: {value!r}"
+                )
+
+            path /= name
+            if path.is_symlink():
+                raise PackageError(f"{label} must not use a symbolic link")
+        if not path.is_file():
+            raise PackageError(f"{label} does not name a regular file: {value!r}")
+        if not path.resolve().is_relative_to(self.root.resolve()):
+            raise PackageError(f"{label} resolves outside the package")
+        return path
 
 
 def unique_json_keys(pairs):
@@ -197,7 +223,8 @@ def check_farm(root):
     if root.is_symlink() or not root.is_dir():
         raise PackageError("the package must be a directory without a symbolic link at its root")
 
-    manifest = package_file(root, "farm.json", "farm.json")
+    files = PackageFiles(root)
+    manifest = files.file("farm.json", "farm.json")
     farm = read_json(manifest, "farm.json")
     object_fields(farm, "farm.json", (
         "schema_version", "farm_id", "slug", "name", "revision", "area_term",
@@ -224,7 +251,7 @@ def check_farm(root):
         object_fields(area, label, ("id", "name", "boundary"))
         record_id(area["id"], f"{label}.id", seen_ids)
         nonempty_text(area["name"], f"{label}.name")
-        boundary = package_file(root, area["boundary"], f"{label}.boundary")
+        boundary = files.file(area["boundary"], f"{label}.boundary")
         boundary_file(boundary, f"{label}.boundary")
 
     array(farm["layers"], "layers")
@@ -236,7 +263,7 @@ def check_farm(root):
         nonempty_text(layer["kind"], f"{label}.kind")
         if layer["kind"] not in LAYER_KINDS:
             raise PackageError(f"{label}.kind must be one of {', '.join(sorted(LAYER_KINDS))}")
-        package_file(root, layer["file"], f"{label}.file")
+        files.file(layer["file"], f"{label}.file")
         if "date" in layer:
             iso_date(layer["date"], f"{label}.date")
         if "legend" in layer:
