@@ -6,4 +6,22 @@ The live viewer, existing routes, imagery and deployment configuration stay in p
 
 The checker limits each JSON read before decoding and keeps package names and error messages on one terminal line.  The tests exercise both size boundaries and the actual command-line output.
 
-Stone Creek adds a separate synthetic contour layer whose source dates span two months.  The optional `end_date` preserves the full range without changing single-day layers.  Both examples and all 22 checks passed on Linux and macOS.
+Stone Creek adds a separate synthetic contour layer whose source dates span two months.  The optional `end_date` preserves the full range without changing single-day layers.
+
+## Verification
+
+On December 26, 2026, I ran the following commands on Linux with Python 3.14.4 and on macOS with Python 3.15.2.  The Mac run used a temporary copy of the checker, tests and both packages on a case-insensitive volume.
+
+```sh
+python3 -B scripts/check_farm.py examples/meadow-bend
+python3 -B scripts/check_farm.py examples/stone-creek
+python3 -B -m unittest discover -s tests
+```
+
+| Check | Linux | macOS |
+| --- | --- | --- |
+| Meadow Bend | Valid, revision 1, exit 0 | Valid, revision 1, exit 0 |
+| Stone Creek | Valid, revision 1, exit 0 | Valid, revision 1, exit 0 |
+| Test suite | 22 tests in 0.552 s, OK | 22 tests in 0.681 s, OK |
+
+The date cases include a leap day, equal endpoints, a range crossing New Year and invalid or missing endpoints.  These checks cover local packages only.  Viewer integration and field accuracy require separate verification.

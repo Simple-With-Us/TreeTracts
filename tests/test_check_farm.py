@@ -48,7 +48,12 @@ class CheckFarmTests(unittest.TestCase):
 
     def test_layer_date_range_requires_ordered_calendar_dates(self):
         layer = {"kind": "outlines", "id": "outline", "file": "boundary.geojson", "title": "Outline"}
-        for dates in ({}, {"date": "2024-02-29"}, {"date": "2024-02-29", "end_date": "2024-02-29"}):
+        for dates in (
+            {},
+            {"date": "2024-02-29"},
+            {"date": "2024-02-29", "end_date": "2024-02-29"},
+            {"date": "2024-12-31", "end_date": "2025-01-02"},
+        ):
             with self.subTest(dates=dates):
                 self.save_manifest({**self.farm, "layers": [{**layer, **dates}]})
                 self.assertEqual(check_farm(self.package)["layers"], [{**layer, **dates}])

@@ -48,7 +48,7 @@ Each layer has `id`, `kind`, `title`, and `file` fields.  The optional `legend`
 
 Use the source’s local calendar dates in `YYYY-MM-DD` form.  For one day, supply `date` alone.  For multiple days, supply the first day in `date` and the last day in `end_date`.  Both endpoints are inclusive.  The end requires a start and can equal or follow it.  Leave both out when the dates are unknown.
 
-The [Stone Creek example](../examples/stone-creek/farm.json) spans February 28 through March 1, 2024.  A month label can group flights for browsing, but the layer details should show the full span.  A span alone does not establish which day a particular photo was taken.  Preserve the date of each original when known, and keep each overlay’s dates separate from its background photo and the package revision.
+The [Stone Creek example](../examples/stone-creek/farm.json) spans February 28 through March 1, 2024.  A month label can group flights for browsing, but the layer details should show the full span.  A span does not imply daily coverage or establish which day a particular photo was taken.  Preserve the date of each original when known, and keep each overlay’s dates separate from its background photo and the package revision.  When only a month or year is known, retain that precision in the source notes and omit the exact date fields.
 
 | Kind | Intended Use |
 | --- | --- |
