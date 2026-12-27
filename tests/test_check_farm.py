@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.check_farm import PackageError, check_farm
+from scripts.check_farm import BOUNDARY_LIMIT, MANIFEST_LIMIT, PackageError, check_farm
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -296,6 +296,38 @@ class CheckFarmTests(unittest.TestCase):
                 self.manifest.write_text(value, encoding="utf-8")
                 with self.assertRaisesRegex(PackageError, error):
                     check_farm(self.package)
+
+    def test_json_read_limits_apply_to_bytes_before_decoding(self):
+        for path, limit in (
+            (self.manifest, MANIFEST_LIMIT),
+            (self.package / "boundary.geojson", BOUNDARY_LIMIT),
+        ):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(original.ljust(limit, b" "))
+                self.assertEqual(check_farm(self.package), self.farm)
+                with path.open("ab") as stream:
+                    stream.write(b"\xff")
+                with self.assertRaisesRegex(PackageError, f"exceeds the {limit}-byte limit"):
+                    check_farm(self.package)
+                path.write_bytes(original)
+
+    def test_cli_escapes_control_characters_in_names_and_errors(self):
+        command = [sys.executable, "-X", "utf8", str(REPO / "scripts" / "check_farm.py"), str(self.package)]
+        self.farm["name"] = "Café\r\n\x1b[2J\u202e\u2028"
+        self.save_manifest()
+        result = subprocess.run(command, cwd=self.scratch, capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, r"Valid farm package: Café\r\n\x1b[2J\u202e\u2028 (meadow-bend, revision 1)" + "\n")
+        self.assertEqual(check_farm(self.package)["name"], self.farm["name"])
+
+        self.farm["unknown\n\x1b[2J"] = False
+        self.save_manifest()
+        result = subprocess.run(command, cwd=self.scratch, capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(len(result.stderr.splitlines()), 1)
+        self.assertIn(r"unknown\n\x1b[2J", result.stderr)
 
     def test_cli_status_and_output(self):
         command = [sys.executable, str(REPO / "scripts" / "check_farm.py"), str(self.package)]

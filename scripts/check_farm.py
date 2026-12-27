@@ -24,6 +24,8 @@ RESERVED_SLUGS = {
     "static", "terms",
 }
 LAYER_KINDS = {"photo", "outlines", "points", "surface", "table"}
+MANIFEST_LIMIT = 1024 * 1024
+BOUNDARY_LIMIT = 8 * 1024 * 1024
 
 
 class PackageError(ValueError):
@@ -131,10 +133,15 @@ def reject_json_constant(value):
     raise ValueError(f"{value} is not valid JSON")
 
 
-def read_json(path, label):
+def read_json(path, label, limit):
     try:
+        # Bound the read itself, including if the file grows after it is opened.
+        with path.open("rb") as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError(f"exceeds the {limit}-byte limit")
         return json.loads(
-            path.read_text(encoding="utf-8"),
+            data.decode("utf-8"),
             object_pairs_hook=unique_json_keys,
             parse_constant=reject_json_constant,
         )
@@ -196,7 +203,7 @@ def boundary_feature(value, label):
 
 
 def boundary_file(path, label):
-    value = read_json(path, label)
+    value = read_json(path, label, BOUNDARY_LIMIT)
     geojson_object(value, label)
     if value.get("type") == "FeatureCollection":
         features = value.get("features")
@@ -225,7 +232,7 @@ def check_farm(root):
 
     files = PackageFiles(root)
     manifest = files.file("farm.json", "farm.json")
-    farm = read_json(manifest, "farm.json")
+    farm = read_json(manifest, "farm.json", MANIFEST_LIMIT)
     object_fields(farm, "farm.json", (
         "schema_version", "farm_id", "slug", "name", "revision", "area_term",
         "units", "areas", "layers", "figures",
@@ -282,6 +289,11 @@ def check_farm(root):
     return farm
 
 
+def terminal_text(text):
+    """Keep package-supplied names and diagnostics on one printable line."""
+    return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in text)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="directory containing farm.json")
@@ -289,9 +301,9 @@ def main(argv=None):
     try:
         farm = check_farm(args.package)
     except (PackageError, OSError) as error:
-        print(f"Invalid farm package: {error}", file=sys.stderr)
+        print(f"Invalid farm package: {terminal_text(str(error))}", file=sys.stderr)
         return 1
-    print(f"Valid farm package: {farm['name']} ({farm['slug']}, revision {farm['revision']})")
+    print(f"Valid farm package: {terminal_text(farm['name'])} ({farm['slug']}, revision {farm['revision']})")
     return 0
 
 

@@ -13,6 +13,8 @@ python3 -m unittest discover -s tests
 
 Pass any package directory as the first argument.  The checker prints the farm name, slug, and revision on success and exits with status `0`.  It reports the first package error on standard error and exits with status `1`.  Invalid command usage exits with status `2`.
 
+The checker accepts a manifest of up to 1 MiB and individual boundary files of up to 8 MiB, measured in UTF-8 bytes.  These limits do not apply to photo or terrain assets.  The checker prints control characters as visible escape sequences in names and error messages.
+
 ## Manifest Version 1
 
 All top-level fields are required.  Use nonempty strings for display text and metadata.
