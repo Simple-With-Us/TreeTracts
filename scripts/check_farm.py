@@ -253,6 +253,7 @@ def check_farm(root):
         nonempty_text(value, f"units.{key}")
 
     seen_ids = {}
+    checked_boundaries = set()
     array(farm["areas"], "areas", minimum=1)
     for index, area in enumerate(farm["areas"]):
         label = f"areas[{index}]"
@@ -260,7 +261,9 @@ def check_farm(root):
         record_id(area["id"], f"{label}.id", seen_ids)
         nonempty_text(area["name"], f"{label}.name")
         boundary = files.file(area["boundary"], f"{label}.boundary")
-        boundary_file(boundary, f"{label}.boundary")
+        if boundary not in checked_boundaries:
+            boundary_file(boundary, f"{label}.boundary")
+            checked_boundaries.add(boundary)
 
     array(farm["layers"], "layers")
     for index, layer in enumerate(farm["layers"]):

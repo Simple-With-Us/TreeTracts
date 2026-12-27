@@ -6,8 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from scripts.check_farm import BOUNDARY_LIMIT, MANIFEST_LIMIT, PackageError, check_farm
+from scripts.check_farm import BOUNDARY_LIMIT, MANIFEST_LIMIT, PackageError, boundary_file, check_farm
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -183,7 +184,14 @@ class CheckFarmTests(unittest.TestCase):
         self.farm["areas"].append({**self.farm["areas"][0], "id": "second-area"})
         self.farm["layers"] = [{"id": "overlay", "kind": "outlines", "title": "Overlay", "file": boundary}]
         self.save_manifest()
-        self.assertEqual(check_farm(self.package), self.farm)
+        with patch("scripts.check_farm.boundary_file", wraps=boundary_file) as check:
+            self.assertEqual(check_farm(self.package), self.farm)
+            check.assert_called_once_with(self.package / boundary, "areas[0].boundary")
+
+        # A previous invocation must never hide a changed asset.
+        (self.package / boundary).write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(PackageError, "Polygon"):
+            check_farm(self.package)
 
     def test_rejects_symlinked_reference_components(self):
         outside = self.scratch / "outside.geojson"

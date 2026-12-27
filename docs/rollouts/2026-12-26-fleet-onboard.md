@@ -22,6 +22,6 @@ python3 -B -m unittest discover -s tests
 | --- | --- | --- |
 | Meadow Bend | Valid, revision 1, exit 0 | Valid, revision 1, exit 0 |
 | Stone Creek | Valid, revision 1, exit 0 | Valid, revision 1, exit 0 |
-| Test suite | 22 tests in 0.552 s, OK | 22 tests in 0.681 s, OK |
+| Test suite | 22 tests in 0.505 s, OK | 22 tests in 0.822 s, OK |
 
-The date cases include a leap day, equal endpoints, a range crossing New Year and invalid or missing endpoints.  These checks cover local packages only.  Viewer integration and field accuracy require separate verification.
+The date cases include a leap day, equal endpoints, a range crossing New Year and invalid or missing endpoints.  The shared-file test checks that two areas referencing one boundary parse it once per run and that a later invocation rejects a broken replacement.  These checks cover local packages only.  Viewer integration and field accuracy require separate verification.
