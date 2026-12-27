@@ -37,6 +37,33 @@ class CheckFarmTests(unittest.TestCase):
         self.assertEqual(farm["layers"], [])
         self.assertEqual(farm["figures"], [])
 
+    def test_dated_terrain_package_is_separate_from_boundary_only_farm(self):
+        terrain = check_farm(REPO / "examples" / "stone-creek")
+        self.assertNotEqual(terrain["farm_id"], self.farm["farm_id"])
+        self.assertNotEqual(terrain["slug"], self.farm["slug"])
+        layer, = terrain["layers"]
+        self.assertEqual((layer["date"], layer["end_date"]), ("2024-02-28", "2024-03-01"))
+        self.assertEqual(terrain["figures"], [])
+        self.assertEqual(check_farm(EXAMPLE)["layers"], [])
+
+    def test_layer_date_range_requires_ordered_calendar_dates(self):
+        layer = {"kind": "outlines", "id": "outline", "file": "boundary.geojson", "title": "Outline"}
+        for dates in ({}, {"date": "2024-02-29"}, {"date": "2024-02-29", "end_date": "2024-02-29"}):
+            with self.subTest(dates=dates):
+                self.save_manifest({**self.farm, "layers": [{**layer, **dates}]})
+                self.assertEqual(check_farm(self.package)["layers"], [{**layer, **dates}])
+        for dates in (
+            {"end_date": "2024-03-01"},
+            {"date": "2024-02-29", "end_date": "2024-02-28"},
+            {"date": "2024-02-29", "end_date": "2024-02-30"},
+            {"date": "2024-02-29", "end_date": "20240301"},
+            {"date": "2024-02-29", "end_date": None},
+        ):
+            with self.subTest(dates=dates):
+                self.save_manifest({**self.farm, "layers": [{**layer, **dates}]})
+                with self.assertRaisesRegex(PackageError, r"layers\[0\]\.end_date"):
+                    check_farm(self.package)
+
     def test_layer_kinds_and_documented_figure(self):
         assets = self.package / "assets"
         assets.mkdir()

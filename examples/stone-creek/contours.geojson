@@ -1,0 +1,15 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "height_m": 5 },
+      "geometry": { "type": "LineString", "coordinates": [[1, 1.003], [1.004, 1.004], [1.01, 1.003]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "height_m": 10 },
+      "geometry": { "type": "LineString", "coordinates": [[1, 1.007], [1.004, 1.008], [1.01, 1.007]] }
+    }
+  ]
+}

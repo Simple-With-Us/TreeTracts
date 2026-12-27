@@ -224,6 +224,7 @@ def iso_date(value, label):
         raise PackageError(f"{label} must be a date in YYYY-MM-DD format") from error
     if parsed.isoformat() != value:
         raise PackageError(f"{label} must be a date in YYYY-MM-DD format")
+    return parsed
 
 
 def check_farm(root):
@@ -264,15 +265,19 @@ def check_farm(root):
     array(farm["layers"], "layers")
     for index, layer in enumerate(farm["layers"]):
         label = f"layers[{index}]"
-        object_fields(layer, label, ("id", "kind", "title", "file"), ("date", "legend"))
+        object_fields(layer, label, ("id", "kind", "title", "file"), ("date", "end_date", "legend"))
         record_id(layer["id"], f"{label}.id", seen_ids)
         nonempty_text(layer["title"], f"{label}.title")
         nonempty_text(layer["kind"], f"{label}.kind")
         if layer["kind"] not in LAYER_KINDS:
             raise PackageError(f"{label}.kind must be one of {', '.join(sorted(LAYER_KINDS))}")
         files.file(layer["file"], f"{label}.file")
+        if "end_date" in layer and "date" not in layer:
+            raise PackageError(f"{label}.end_date requires a start date")
         if "date" in layer:
-            iso_date(layer["date"], f"{label}.date")
+            start = iso_date(layer["date"], f"{label}.date")
+            if "end_date" in layer and iso_date(layer["end_date"], f"{label}.end_date") < start:
+                raise PackageError(f"{label}.end_date cannot precede its start date")
         if "legend" in layer:
             nonempty_text(layer["legend"], f"{label}.legend")
 
