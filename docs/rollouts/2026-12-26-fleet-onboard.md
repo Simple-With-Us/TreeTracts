@@ -2,4 +2,4 @@
 
 TreeTracts starts with an independent farm package format.  The included Meadow Bend boundary is fictional and carries no inventory.  See the [package reference](../farm-format.md) for the checker and tests.
 
-The live viewer, public routes, imagery and deployment configuration stay in place.  A future migration must verify the old links, mobile and desktop controls, and the behavior of farms with missing layers before switching the publisher.
+The live viewer, existing routes, imagery and deployment configuration stay in place.  A future migration must verify the old links, mobile and desktop controls, and the behavior of farms with missing layers before switching the publisher.
