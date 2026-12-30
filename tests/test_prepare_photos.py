@@ -1,5 +1,6 @@
 """Exercise the optional photo preparation process on synthetic color tiles."""
 import base64
+import copy
 import hashlib
 import importlib.util
 import io
@@ -269,6 +270,58 @@ class PhotoPreparation(unittest.TestCase):
     def test_invalid_image(self):
         self.photos[0]["tiles"][0]["d"] = "bm90IGEgcGhvdG8="
         self.assert_rejected("cannot identify image")
+
+    def test_structure_checked_before_any_output(self):
+        for index in (0, 1, 2):
+            for field in ("name", "tiles", "x", "y", "w", "h", "d"):
+                with self.subTest(index=index, missing=field):
+                    photos = copy.deepcopy(self.photos)
+                    photo = photos[index]
+                    obj = photo if field in ("name", "tiles") else photo["tiles"][-1]
+                    del obj[field]
+                    source = self.root / "source.json"
+                    source.write_text(json.dumps(photos), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        preparer.prepare_from_file(source, self.output)
+                    self.assertFalse(self.output.exists())
+
+    def test_bad_layout_on_last_date_never_creates_output(self):
+        for field, value in (
+            ("name", None), ("name", " "), ("tiles", {}), ("tiles", [None]),
+            ("d", None), ("d", ""), ("x", 10 ** 400), ("x", 1007), ("w", -1),
+        ):
+            with self.subTest(field=field, value=value):
+                photos = copy.deepcopy(self.photos)
+                last = photos[-1]
+                obj = last if field in ("name", "tiles") else last["tiles"][-1]
+                obj[field] = value
+                result = self.run_source(json.dumps(photos))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ValueError", result.stderr)
+                self.assertNotIn("KeyError", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_raw_jpeg_metadata_markers(self):
+        jpeg = base64.b64decode(self.photos[0]["tiles"][0]["d"])
+        self.assertTrue(jpeg.startswith(b"\xff\xd8"))
+        for index, (marker, payload) in enumerate((
+            (b"\xff\xe1", b"http://ns.adobe.com/xap/1.0/\0<xmpmeta>private</xmpmeta>"),
+            (b"\xff\xe1", b"http://ns.adobe.com/xmp/extension/\0" + b"A" * 32 + b"\0" * 8),
+            (b"\xff\xfe", b"Private JPEG comment"),
+        )):
+            with self.subTest(payload=payload):
+                segment = marker + (len(payload) + 2).to_bytes(2, "big") + payload
+                tagged = jpeg[:2] + segment + jpeg[2:]
+                with Image.open(io.BytesIO(tagged), formats=["JPEG"]) as image:
+                    image.info.pop("xmp", None)
+                    image.info.pop("comment", None)
+                    self.assertIn(("COM" if marker == b"\xff\xfe" else "APP1", payload),
+                                  image.applist)
+                    self.assertTrue(preparer.has_private_metadata(image))
+                self.output = self.root / f"reject-{index}"
+                self.photos[0]["tiles"][0]["d"] = base64.b64encode(tagged).decode("ascii")
+                self.assert_rejected("Unexpected metadata")
+                self.assertFalse(list(self.output.rglob("*.jpg")))
 
     def test_private_metadata(self):
         exif = Image.Exif()

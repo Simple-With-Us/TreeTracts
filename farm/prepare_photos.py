@@ -48,12 +48,17 @@ def valid_number(number):
     return False
 
 
-def prepare_one(photo, folder):
-    tiles = photo["tiles"]
-    if not 1 <= len(tiles) <= 128:
+def validate_layout(photo):
+    """Check the complete date and tile layout without decoding or writing JPEGs."""
+    if not isinstance(photo.get("name"), str) or not photo["name"].strip():
+        raise ValueError("Invalid photo name")
+    tiles = photo.get("tiles")
+    if not isinstance(tiles, list) or not 1 <= len(tiles) <= 128:
         raise ValueError("Invalid tile count")
     for t in tiles:
-        if not all(valid_number(t[k]) for k in ("x", "y", "w", "h")):
+        if not isinstance(t, dict) or not isinstance(t.get("d"), str) or not t["d"]:
+            raise ValueError("Invalid photo tile")
+        if not all(valid_number(t.get(k)) for k in ("x", "y", "w", "h")):
             raise ValueError("Invalid photo bounds")
         if min(t["x"], t["y"]) < 0 or min(t["w"], t["h"]) <= 0:
             raise ValueError("Invalid tile size or origin")
@@ -64,11 +69,10 @@ def prepare_one(photo, folder):
 
     # Use common pixel edges so adjacent pieces meet exactly after reduction.
     scale = 1600 / width
-    canvas = Image.new("RGB", (1600, round(height * scale)), (32, 38, 31))
+    canvas_size = (1600, round(height * scale))
     overview_area = 0
-    pieces, boxes = [], []
+    boxes = []
     for t in tiles:
-        tile = {k: t[k] for k in ("x", "y", "w", "h")}
         x, y = t["x"], t["y"]
         left, top, right, bottom = [
             round(v * scale) for v in (x, y, x + t["w"], y + t["h"])
@@ -79,11 +83,33 @@ def prepare_one(photo, folder):
             raise ValueError("Overlapping tiles in base layer")
         boxes.append((left, top, right, bottom))
         overview_area += (right - left) * (bottom - top)
+    if overview_area != canvas_size[0] * canvas_size[1]:
+        raise ValueError("The base layer has missing tiles")
+    return width, height, canvas_size, boxes
+
+
+def has_private_metadata(image):
+    # Older Pillow releases may expose XMP only in the raw JPEG marker list.
+    # Reject every APP1 segment, including extended XMP, and every comment.
+    return (
+        any(marker in ("APP1", "COM") for marker, _ in image.applist)
+        or bool(image.getexif())
+        or "xmp" in image.info
+        or "comment" in image.info
+    )
+
+
+def prepare_one(photo, folder):
+    width, height, canvas_size, boxes = validate_layout(photo)
+    canvas = Image.new("RGB", canvas_size, (32, 38, 31))
+    pieces = []
+    for t, (left, top, right, bottom) in zip(photo["tiles"], boxes, strict=True):
+        tile = {k: t[k] for k in ("x", "y", "w", "h")}
         data = base64.b64decode(t["d"], validate=True)
         with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
             if image.width > 4096 or image.height > 4096:
                 raise ValueError("Oversized base photo tile")
-            if image.getexif() or image.info.get("xmp") or image.info.get("comment"):
+            if has_private_metadata(image):
                 raise ValueError("Unexpected metadata in base photo")
             if abs(image.width * t["h"] / t["w"] - image.height) > 1:
                 raise ValueError("Tile proportions do not match its bounds")
@@ -91,8 +117,6 @@ def prepare_one(photo, folder):
             canvas.paste(part, (left, top))
         tile["src"] = emit(folder, data, "jpg")
         pieces.append(tile)
-    if overview_area != canvas.width * canvas.height:
-        raise ValueError("The base layer has missing tiles")
     preview = io.BytesIO()
     canvas.save(preview, format="WEBP", quality=86, method=5)
     return {
@@ -196,6 +220,7 @@ def prepare_from_file(source, output):
                 raise ValueError("The photo list changed while it was read")
 
         for photo in read_dates(stream):
+            validate_layout(photo)
             del photo
         check_source()
         stream.seek(0)
