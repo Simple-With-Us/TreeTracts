@@ -1,32 +1,82 @@
 """Exercise the optional photo preparation process on synthetic color tiles."""
 import base64
 import hashlib
+import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
+from unittest import mock
+
+
+def pillow_skip_reason(error):
+    """Skip a failed Pillow import while preserving unrelated import errors."""
+    name = getattr(error, "name", "")
+    if name and not (name == "PIL" or name.startswith("PIL.")):
+        return None
+    return "Photo tests require Pillow"
+
 
 try:
     from PIL import Image, features
-except ModuleNotFoundError as error:
-    if error.name != "PIL":
+    if not features.check("webp"):
+        raise unittest.SkipTest("Photo tests require Pillow with WebP support")
+except (ImportError, OSError) as error:
+    reason = pillow_skip_reason(error)
+    if reason is None:
         raise
-    raise unittest.SkipTest("Photo tests require Pillow") from error
-
-if not features.check("webp"):
-    raise unittest.SkipTest("Photo tests require Pillow with WebP support")
+    raise unittest.SkipTest(reason) from error
 
 
 TOOL = Path(__file__).resolve().parents[1] / "farm" / "prepare_photos.py"
+spec = importlib.util.spec_from_file_location("prepare_photos", TOOL)
+preparer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(preparer)
+
+# Preserve the user site and PYTHONPATH that supplied Pillow to the parent.
+PYTHON_FLAGS = ("-B",)
 
 
 def solid(color, **options):
     source = io.BytesIO()
     Image.new("RGB", (252, 470), color).save(source, "JPEG", **options)
     return base64.b64encode(source.getvalue()).decode("ascii")
+
+
+class PillowGuard(unittest.TestCase):
+    def test_missing_package_is_skipped(self):
+        error = ModuleNotFoundError("No module named 'PIL'", name="PIL")
+        self.assertIsNotNone(pillow_skip_reason(error))
+
+    def test_missing_binary_is_skipped(self):
+        error = ModuleNotFoundError("No module named 'PIL._imaging'", name="PIL._imaging")
+        self.assertIsNotNone(pillow_skip_reason(error))
+
+    def test_unrelated_import_error_is_not_skipped(self):
+        error = ModuleNotFoundError("No module named 'numpy'", name="numpy")
+        self.assertIsNone(pillow_skip_reason(error))
+
+    def test_shared_library_error_is_skipped(self):
+        self.assertIsNotNone(pillow_skip_reason(ImportError("libjpeg.so.2 not found")))
+        self.assertIsNotNone(pillow_skip_reason(OSError("cannot load shared object")))
+
+
+class ChildInterpreter(unittest.TestCase):
+    def test_child_keeps_pythonpath(self):
+        with tempfile.TemporaryDirectory() as path:
+            marker = Path(path) / "photo_path_check.py"
+            marker.write_text("available = True", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, *PYTHON_FLAGS, "-c", "import photo_path_check"],
+                env={**os.environ, "PYTHONPATH": path}, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((Path(path) / "__pycache__").exists())
 
 
 class PhotoPreparation(unittest.TestCase):
@@ -43,13 +93,16 @@ class PhotoPreparation(unittest.TestCase):
             ]} for day in ("dec", "feb", "jan")
         ]
 
-    def build(self):
+    def run_source(self, text):
         source = self.root / "images.json"
-        source.write_text(json.dumps(self.photos), encoding="utf-8")
+        source.write_text(text, encoding="utf-8")
         return subprocess.run(
-            [sys.executable, "-IB", str(TOOL), str(source), str(self.output)],
+            [sys.executable, *PYTHON_FLAGS, str(TOOL), str(source), str(self.output)],
             text=True, capture_output=True, check=False,
         )
+
+    def build(self):
+        return self.run_source(json.dumps(self.photos))
 
     def assert_rejected(self, reason):
         result = self.build()
@@ -84,9 +137,10 @@ class PhotoPreparation(unittest.TestCase):
         self.assertNotEqual(self.build().returncode, 0)
         self.assertEqual(manifest.read_bytes(), raw)
 
-    def test_duplicate_date(self):
+    def test_duplicate_date_writes_nothing(self):
         self.photos[0]["id"] = "feb"
         self.assert_rejected("distinct base photo dates")
+        self.assertFalse((self.output / "photos").exists())
 
     def test_output_must_be_outside_checkout(self):
         self.output = TOOL.parent
@@ -118,6 +172,99 @@ class PhotoPreparation(unittest.TestCase):
     def test_invalid_bounds(self):
         self.photos[0]["tiles"][0]["x"] = float("nan")
         self.assert_rejected("Invalid photo bounds")
+
+    def test_huge_coordinate_is_rejected(self):
+        self.photos[0]["tiles"][0]["x"] = 10 ** 400
+        self.assert_rejected("Invalid photo bounds")
+
+    def test_huge_coordinate_with_a_float_is_rejected(self):
+        self.photos[0]["tiles"][0]["x"] = 10 ** 400
+        self.photos[0]["tiles"][0]["w"] = 1008.5
+        self.assert_rejected("Invalid photo bounds")
+
+    def test_invalid_coordinate_types(self):
+        for value in (True, False, None, "0", float("inf"), 10 ** 400, -(10 ** 400)):
+            self.assertFalse(preparer.valid_number(value))
+
+    def test_float_coordinates_are_accepted(self):
+        for tile in self.photos[0]["tiles"]:
+            for key in ("x", "y", "w", "h"):
+                tile[key] = float(tile[key])
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_malformed_input_is_rejected(self):
+        result = self.run_source('[{"id": "dec",}]')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Malformed photo list", result.stderr)
+
+    def test_trailing_input_is_rejected(self):
+        result = self.run_source(json.dumps(self.photos) + " trailing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected trailing input", result.stderr)
+
+    def test_strict_array_syntax_before_output(self):
+        dates = [json.dumps(photo) for photo in self.photos]
+        joined = ",".join(dates)
+        for invalid in (
+            "[," + joined + "]", "[" + joined + ",]", "[" + ",,".join(dates) + "]",
+            "[" + "".join(dates) + "]", "[" + joined + "]\u00a0", "[" + joined,
+            joined, "[null]", "[]", "[" + joined + ",{}]", "[" + dates[0] + "]",
+            " [" + joined + "] []", '[{"id": []}]', '[{"id": NaN}]',
+        ):
+            with self.subTest(prefix=invalid[:12]):
+                result = self.run_source(invalid)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ValueError", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_streaming_boundaries_and_escaped_strings(self):
+        self.photos[0]["name"] = 'Quoted "}, {", backslash \\, braces { }, and café'
+        self.photos[1]["nested"] = [{"more": ['\\"', "}", "\t", "{"]}]
+        text = " \n[" + " \t,\r\n".join(
+            json.dumps(photo, ensure_ascii=False) for photo in self.photos
+        ) + "]\r\n"
+        for chunk in (1, 2, 7, 63, 65536):
+            with self.subTest(chunk=chunk), mock.patch.object(preparer, "READ_CHUNK", chunk):
+                self.assertEqual(list(preparer.read_dates(io.StringIO(text))), self.photos)
+
+    def test_previous_date_is_released_before_decoding_next(self):
+        class Photo(dict):
+            pass
+
+        original = preparer.read_object
+        references = []
+
+        def track(stream, buffer):
+            self.assertFalse(any(ref() is not None for ref in references))
+            photo, remainder = original(stream, buffer)
+            wrapped = Photo(photo)
+            references.append(weakref.ref(wrapped))
+            return wrapped, remainder
+
+        source = self.root / "source.json"
+        source.write_text(json.dumps(self.photos), encoding="utf-8")
+        with mock.patch.object(preparer, "read_object", track):
+            manifest = preparer.prepare_from_file(source, self.output)
+        self.assertEqual(len(references), 6)
+        self.assertEqual([entry["id"] for entry in manifest], ["dec", "feb", "jan"])
+        self.assertTrue(all(ref() is None for ref in references))
+
+    def test_replaced_source_is_rejected_before_output(self):
+        source = self.root / "source.json"
+        source.write_text(json.dumps(self.photos), encoding="utf-8")
+        original = preparer.read_dates
+
+        def replace_after_validation(stream):
+            yield from original(stream)
+            other = self.root / "replacement.json"
+            other.write_bytes(source.read_bytes())
+            other.replace(source)
+
+        with mock.patch.object(preparer, "read_dates", replace_after_validation):
+            with self.assertRaisesRegex(ValueError, "changed while it was read"):
+                preparer.prepare_from_file(source, self.output)
+        self.assertFalse(self.output.exists())
 
     def test_invalid_image(self):
         self.photos[0]["tiles"][0]["d"] = "bm90IGEgcGhvdG8="

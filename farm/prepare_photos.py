@@ -12,10 +12,18 @@ import hashlib
 import io
 import json
 import math
+import os
+import re
 import sys
 from pathlib import Path
 
 from PIL import Image
+
+# Reject outliers before combining integers and floats in tile arithmetic.
+MAX_COORDINATE = 1 << 20
+READ_CHUNK = 65536
+# Match an escape pair, a lone backslash at a chunk boundary, or a delimiter.
+OBJECT_TOKENS = re.compile(r'\\.?|["{}]', re.DOTALL)
 
 
 def emit(folder, data, extension):
@@ -32,7 +40,12 @@ def emit(folder, data, extension):
 
 
 def valid_number(number):
-    return type(number) in (float, int) and math.isfinite(number)
+    """True for a finite number inside the coordinate ceiling."""
+    if type(number) is int:
+        return -MAX_COORDINATE <= number <= MAX_COORDINATE
+    if type(number) is float:
+        return math.isfinite(number) and -MAX_COORDINATE <= number <= MAX_COORDINATE
+    return False
 
 
 def prepare_one(photo, folder):
@@ -88,12 +101,112 @@ def prepare_one(photo, folder):
     }
 
 
-def prepare(photos, out):
-    if len(photos) != 3 or {p["id"] for p in photos} != {"dec", "feb", "jan"}:
+def next_token(stream, buffer):
+    """Skip only JSON whitespace, including across chunk boundaries."""
+    while True:
+        buffer = buffer.lstrip(" \t\r\n")
+        if buffer:
+            return buffer
+        buffer = stream.read(READ_CHUNK)
+        if not buffer:
+            return ""
+
+
+def reject_constant(_):
+    # Python's JSON decoder also accepts NaN and infinities by default.
+    raise ValueError("Invalid photo bounds")
+
+
+def read_object(stream, buffer):
+    """Find one complete object and let the JSON decoder validate its contents."""
+    parts = []
+    depth = 0
+    quoted = escaped = False
+    while buffer:
+        # Scan only structural characters, so large base64 strings are skipped
+        # in one pass instead of retrying the decoder on every partial string.
+        start = 1 if escaped else 0
+        escaped = False
+        for match in OBJECT_TOKENS.finditer(buffer, start):
+            char = match[0]
+            if char == '"':
+                quoted = not quoted
+            elif quoted:
+                escaped = char == "\\"
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    parts.append(buffer[:match.end()])
+                    text = "".join(parts)
+                    parts.clear()
+                    try:
+                        photo = json.loads(text, parse_constant=reject_constant)
+                    except json.JSONDecodeError as error:
+                        raise ValueError("Malformed photo list") from error
+                    return photo, buffer[match.end():]
+        parts.append(buffer)
+        buffer = stream.read(READ_CHUNK)
+    raise ValueError("Malformed photo list")
+
+
+def read_dates(stream):
+    """Yield the three distinct dates in input order without retaining previous tiles."""
+    buffer = next_token(stream, "")
+    if not buffer.startswith("["):
+        raise ValueError("Expected a JSON array of photos")
+    buffer = next_token(stream, buffer[1:])
+    remaining = {"dec", "feb", "jan"}
+    while True:
+        if not buffer.startswith("{"):
+            raise ValueError("Expected a photo object")
+        photo, buffer = read_object(stream, buffer)
+        date = photo.get("id")
+        if not isinstance(date, str) or date not in remaining:
+            raise ValueError("Expected the three distinct base photo dates")
+        remaining.remove(date)
+        yield photo
+        del photo
+        buffer = next_token(stream, buffer)
+        if buffer.startswith("]"):
+            break
+        if not buffer.startswith(","):
+            raise ValueError("Malformed photo list")
+        buffer = next_token(stream, buffer[1:])
+    if remaining:
         raise ValueError("Expected the three distinct base photo dates")
-    folder = out / "photos" / "base"
-    folder.mkdir(parents=True, exist_ok=True)
-    return [prepare_one(photo, folder) for photo in photos]
+    if next_token(stream, buffer[1:]):
+        raise ValueError("Unexpected trailing input after the photo list")
+
+
+def prepare_from_file(source, output):
+    """Validate all dates before writing, then convert one date at a time."""
+    with source.open(encoding="utf-8") as stream:
+        before = os.fstat(stream.fileno())
+
+        def check_source():
+            now = source.stat()
+            if (
+                not os.path.samestat(before, now)
+                or before.st_size != now.st_size
+                or before.st_mtime_ns != now.st_mtime_ns
+                or before.st_ctime_ns != now.st_ctime_ns
+            ):
+                raise ValueError("The photo list changed while it was read")
+
+        for photo in read_dates(stream):
+            del photo
+        check_source()
+        stream.seek(0)
+        folder = output / "photos" / "base"
+        folder.mkdir(parents=True, exist_ok=True)
+        prepared = []
+        for photo in read_dates(stream):
+            prepared.append(prepare_one(photo, folder))
+            del photo
+        check_source()
+        return prepared
 
 
 if __name__ == "__main__":
@@ -104,7 +217,7 @@ if __name__ == "__main__":
         raise SystemExit("Choose an output folder outside the source tree")
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise SystemExit("Use a new or empty output folder")
-    manifest = prepare(json.loads(source.read_text(encoding="utf-8")), output)
+    manifest = prepare_from_file(source, output)
     with (output / "photos.json").open("x", encoding="utf-8") as file:
         json.dump(manifest, file, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         file.write("\n")
