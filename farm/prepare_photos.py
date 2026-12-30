@@ -103,7 +103,7 @@ def prepare_one(photo, folder):
     width, height, canvas_size, boxes = validate_layout(photo)
     canvas = Image.new("RGB", canvas_size, (32, 38, 31))
     pieces = []
-    for t, (left, top, right, bottom) in zip(photo["tiles"], boxes, strict=True):
+    for t, (left, top, right, bottom) in zip(photo["tiles"], boxes):
         tile = {k: t[k] for k in ("x", "y", "w", "h")}
         data = base64.b64decode(t["d"], validate=True)
         with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
