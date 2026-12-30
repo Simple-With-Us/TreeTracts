@@ -1,0 +1,25 @@
+# Viewer Migration
+
+TreeTracts is taking over the farm tools in stages.  The [current viewer and packer](https://github.com/Simple-With-Us/Personal-Site/tree/443f09ab11279e046ec95e95a5e4ca94e95097a2/farm) remain the release source.  The live map has its own protected deployment outside the portfolio site.  Merging a tool here does not publish a map.
+
+## Photo Preparation
+
+The initial import came from Personal-Site at `443f09ab`.  The two repositories now differ.  During [PR #2](https://github.com/Simple-With-Us/TreeTracts/pull/2), TreeTracts changed `farm/prepare_photos.py` to stream one date at a time with `read_dates` and `read_object`.  It checks all three layouts before writing, uses `valid_number` to reject invalid bounds with `ValueError` before mixed arithmetic, and rejects JPEG APP1 and comment markers even when Pillow omits decoded metadata.  The live publisher still uses the Personal-Site version.
+
+TreeTracts renamed `tests/farm_prepare_photos.py` to `tests/test_prepare_photos.py` for standard discovery and expanded the tests.  The child process keeps the parent’s import paths, and the optional suite skips when Pillow or WebP is unavailable.  Use the [preparation instructions](../README.md#prepare-existing-photo-layers) with trusted local inputs.  The tests generate their own tiles, check the exact JPEG bytes and seams and exercise the failure cases.  A skipped photo suite means the optional image dependencies still need verification.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_prepare_photos.py -v
+```
+
+## Before Switching the Publisher
+
+- Compare the viewer, packer, export generator, supporting scripts and browser tests with the same current source revision.  Check the Python dependencies, isolated browser dependencies and narrow layouts.  Record skipped cases separately.
+- Keep imagery, models, real measurements, review files and access settings outside Git.  Prepare a complete protected release and verify every referenced photo, height layer, contour and export against its manifest.  Check that the page, data and download index identify the same build.
+- For a publisher switch with unchanged content, reuse the exact WebP overviews from the published edition and the matching private `photos.json` input to the packer.  Verify each date’s overview path, dimensions and SHA-256 against that edition.  Stop if an original is missing or any reference or digest differs.  The preparer re-encodes WebP with the local Pillow and libwebp builds, so even identical inputs can produce different filenames and manifest entries.
+- Keep any rebuild in a separate private directory.  Record the encoder versions, compare the old and new paths, digests, dimensions and decoded pixels for each date, and identify every changed manifest entry and downstream file.  Verify that all other files and tile positions are unchanged.  Keep the current publisher on any difference, even if the decoded pixels match.
+- Compare every full-resolution tile under `photos/base` with the currently published edition for the same property and date.  Match the JPEG bytes by SHA-256 and the position and extent by `x`, `y`, `w` and `h`.  Check both directions for missing, duplicated or extra tiles.  Stop the switch on any difference and retain the current edition.
+- Compare the complete file inventories of the staged and published editions in both directions.  Require byte-identical copies of every other published file, including the page and its compressed copy, download index, overviews, manifests, observations, height layers, contours and exports.  Record every addition, removal and changed digest for review.  Keep the current publisher on any difference.  The [photo rollout](https://github.com/Simple-With-Us/Personal-Site/blob/443f09ab11279e046ec95e95a5e4ca94e95097a2/docs/rollouts/2026-12-24-farm-photo-loading.md) and [January update](https://github.com/Simple-With-Us/Personal-Site/blob/443f09ab11279e046ec95e95a5e4ca94e95097a2/docs/rollouts/2026-12-25-farm-january-detail.md) document earlier comparisons.  This migration introduces no content changes.
+- Test the canonical `/familyfarm/` route, the legacy root and the distinct `/waldrop/` route on the applicable hosts.  Verify mixed case, missing and trailing slashes, old photo links, query strings and fragments through redirects and unlock.  Check that one property cannot load another property's data.
+- Verify locked and unlocked behavior on each host independently.  Check direct requests, including HEAD and byte ranges, for protected assets and downloads.  Verify logout, back navigation and cache behavior.  Repeat with the actual protected deployment because local browser tests use substitute assets.
+- Stage a complete previous release for rollback and verify it before changing the publisher.  Keep the existing source and stable links available until the replacement and rollback both pass.
