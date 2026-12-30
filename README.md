@@ -8,6 +8,18 @@ This repository defines a portable farm package for the web map and a planned iP
 
 The live viewer still runs from [Personal-Site](https://github.com/Simple-With-Us/Personal-Site/tree/main/farm).  Changes here have no effect on the published map.
 
+## Prepare Existing Photo Layers
+
+The optional [photo preparer](farm/prepare_photos.py) handles the three dated base layers used by the existing viewer.  It expects the viewer’s tile list with the IDs `dec`, `feb` and `jan`.  Each tile has frame coordinates `x`, `y`, `w`, `h` and base64 JPEG data in `d`.  This input is separate from the portable farm package format.
+
+Use Python with Pillow 10 or later and WebP support.  Keep source images and output outside the checkout.  Choose a new destination under a private directory you own (mode `0700` on Unix).  On Unix, restrict new files to your account for this run.
+
+```sh
+(umask 077 && python3 farm/prepare_photos.py /private/path/tiles.json /private/path/output)
+```
+
+The tool writes `photos.json`, the original JPEG bytes and WebP overviews under the destination.  Use the overviews for orientation only.  Treat every output as private.  Even a failed run can leave original images behind.  Secure partial output and choose a fresh destination before retrying.  The tool preserves source bytes and cannot guarantee removal of identifying information.  The [migration checklist](docs/viewer-migration.md) tracks what remains before switching the live viewer.
+
 ## Try the Examples
 
 Use Python 3.11 or later.  The checker needs only the standard library.
