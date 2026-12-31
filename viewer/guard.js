@@ -1,0 +1,160 @@
+// Stops an open map from outliving its access.  Load this first in the head of
+// every protected page, before anything draws:
+//   <script src="/map/guard.js"></script>
+// The host answers /map/access with 204 only while this browser is unlocked.
+// The link that locks the maps has the id lockMaps.
+(() => {
+  'use strict';
+  const ACCESS = '/map/access', LINK = '#lockMaps', NAME = 'map-locked';
+  const TIMEOUT = 8000, SLOWEST = 8000;
+  const LOCKED = 'The maps were locked.\u00a0 Reload this page to open it again.';
+  const root = document.documentElement;
+
+  // A page may lay itself out while it is covered and ask which of its parts
+  // are visible.  Clear it instead, so neither its layout nor that answer
+  // changes.  Dialogs, popovers and full screen are drawn above the body and
+  // need the rule too.  Each has its own, because one unknown selector voids a list.
+  const sheet = document.createElement('style');
+  sheet.textContent = ['body', 'dialog', '[popover]', ':fullscreen', '::backdrop'].map(part =>
+    `html[data-map-hidden] ${part}{opacity:0!important;transition:none!important}`).join('');
+  document.head.append(sheet);
+  const note = document.createElement('div');
+  note.setAttribute('role','status');
+  note.style.cssText = 'position:fixed;inset:0;z-index:2147483647;' +
+    'display:grid;place-items:center;padding:24px;text-align:center;' +
+    'font:18px/1.5 system-ui,sans-serif;color:#163528;background:#f4f6ed';
+
+  const background = () => document.visibilityState === 'hidden';
+  let turn = 0, ended = false, opened = false, locking = false, printing = false, told = false;
+  let focused, channel;
+
+  // Keep keys, search and screen readers out as well.
+  function seal() {
+    if (!document.body || document.body.inert) return;
+    focused = document.activeElement;
+    document.body.inert = true;
+  }
+  function hide() {
+    if ('mapHidden' in root.dataset) return;
+    seal();
+    note.textContent = '';
+    root.append(note);
+    root.dataset.mapHidden = '';
+  }
+  function show() {
+    opened = true;
+    delete root.dataset.mapHidden;
+    note.remove();
+    if (document.body) document.body.inert = false;
+    if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
+    focused = undefined;
+  }
+  function leave() {
+    ++turn;
+    hide();
+  }
+
+  async function ask() {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(),TIMEOUT);
+    try {
+      const { status } = await fetch(ACCESS,{
+        cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: stop.signal,
+      });
+      if (status === 204) return 'open';
+      return status === 408 || status === 429 || status >= 500 ? 'unknown' : 'locked';
+    } catch {
+      return 'unknown';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Only the newest turn may show the page, so a late 204 cannot undo a lock.
+  // Leaving the tab ends the turn, so nothing is asked in the background.
+  async function check() {
+    leave();
+    if (background()) return;
+    const mine = turn;
+    for (let pause = 250; ; pause = Math.min(2*pause,SLOWEST)) {
+      const answer = await ask();
+      if (mine !== turn) return;
+      if (answer === 'locked') {
+        // The same address brings up the entry page and keeps the saved view.
+        // A host that serves the page but refuses access must not cause a loop.
+        const [entry] = performance.getEntriesByType('navigation');
+        if (opened || ended || entry?.type !== 'reload') location.reload();
+        else note.textContent = LOCKED;
+        return;
+      }
+      if (answer === 'open' && !ended) {
+        show();
+        return;
+      }
+      note.textContent = answer === 'open' ? LOCKED
+        : 'No connection.\u00a0 The map comes back when access can be checked.';
+      await new Promise(resolve => setTimeout(resolve,pause));
+      if (mine !== turn) return;
+    }
+  }
+  // A lock takes time to reach the host and can stall.  From here on a 204 is
+  // no reason to show this page again.  Only a fresh page is.
+  function locked() {
+    ended = true;
+    check();
+  }
+
+  // Either way of telling the other tabs may be missing or blocked.
+  try {
+    channel = new BroadcastChannel(NAME);
+    channel.onmessage = locked;
+    told = true;
+  } catch { /* unsupported */ }
+  try {
+    localStorage.getItem(NAME);
+    told = true;
+  } catch { /* blocked */ }
+  function tell() {
+    try { localStorage.setItem(NAME,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    channel?.postMessage(NAME);
+  }
+  addEventListener('storage',event => {
+    if (event.key === NAME && event.newValue) locked();
+  });
+  for (const type of ['click','auxclick']) addEventListener(type,event => {
+    if (event.button === 2 || !event.target.closest?.(LINK)) return;
+    locking = true;
+    tell();
+    locked();
+  },true);
+
+  // A phone can put the page in the background while it draws the printout.
+  addEventListener('beforeprint',() => { printing = true; });
+  addEventListener('afterprint',() => { printing = false; });
+  document.addEventListener('visibilitychange',() => {
+    if (background() && printing) return;
+    printing = false;
+    check();
+  });
+  addEventListener('pagehide',() => {
+    // The host has answered the lock by now.  Reach a tab reopened meanwhile.
+    if (locking) tell();
+    leave();
+  });
+  addEventListener('pageshow',event => { if (event.persisted) check(); });
+  addEventListener('online',() => { if ('mapHidden' in root.dataset) check(); });
+  // Two windows can stay visible side by side.  Where no tab could have told
+  // this one, cover it at once.  Elsewhere ask first, because covering would
+  // swallow the click that brought the window forward.
+  addEventListener('focus',async () => {
+    if ('mapHidden' in root.dataset) return;
+    const mine = turn;
+    if (!told || (await ask() !== 'open' && mine === turn)) check();
+  });
+
+  // A lock may have come between this document and its script.  The body
+  // follows later, with whatever the page put the focus on.
+  check();
+  addEventListener('DOMContentLoaded',() => { if ('mapHidden' in root.dataset) seal(); });
+  root.dataset.mapGuard = 'ready';
+})();
