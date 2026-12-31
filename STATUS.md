@@ -2,9 +2,9 @@
 
 ## December 31, 2026
 
-`viewer/` holds the source of the shared map.  It can now run as a public map that links to a protected report, with an address for each property and tract and an optional layer of property lines.  A host still has to publish it, and merging here changes no live page.  `viewer/guard.js` hides open report pages after a lock.  The [viewer guide](viewer/README.md) explains both.
+`viewer/` holds the source of the shared map.  It runs as a public map that links to a protected report, with an address for each property and tract and an optional layer of property lines.  The link alone decides what it shows first, and no button names a property.  Merging here changes no live page until a host publishes it.  `viewer/guard.js` hides open report pages after a lock.  The [viewer guide](viewer/README.md) explains both.
 
-The detailed report still comes from Personal-Site.  Next, publish the public map from this source and check it as a stranger on every host.
+The detailed report still comes from Personal-Site.  The public map is live from this source.  After each release, check it as a stranger on every host.
 
 ## December 26, 2026
 

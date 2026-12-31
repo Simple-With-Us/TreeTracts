@@ -8,7 +8,7 @@ const canvas = $('canvas'), main = $('main'), status = $('#status');
 const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
-let model, selection, paint, outlines, extent, home, place, view, hit, loaded;
+let model, selection, paint, outlines, extent, place, view, hit, loaded;
 let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
@@ -126,10 +126,6 @@ function fit() {
 function show() {
   const target = selection.target;
   const name = place?.title ?? model.properties[target]?.title ?? 'Show All';
-  for (const button of document.querySelectorAll('nav button')) {
-    // The property of the link is also all that Show All shows.
-    button.setAttribute('aria-pressed',String(!tract() && (button.dataset.id || home) === target));
-  }
   $('#open').hidden = target !== model.reportOwner;
   $('#selection').textContent = name;
   document.title = name + ' · TreeTracts';
@@ -146,25 +142,14 @@ function go(next) {
   selection.select(place?.property ?? null);
   show();
 }
-function choose(id) {
-  if (main.hidden) return;
-  // Show All stays with the property of the link that opened the map.
-  const slug = id ?? home;
-  if (isPublic) {
-    // A fresh address leaves out what belonged to an older link.
-    const next = slug === null ? null : entrance(model,slug);
-    history.pushState({ home },'','/' + (next?.path ?? ''));
-    go(next);
-    return;
-  }
-  const url = new URL(location.href);
-  if (slug === null) url.searchParams.set('view','all');
-  else {
-    url.pathname = '/' + slug;
-    url.searchParams.delete('view');
-  }
-  history.pushState({ home },'',url);
-  go(slug === null ? null : { property: slug });
+// Show All stays with the property of the link.  Only a tract has more to show,
+// and only a public map has tracts.
+function showAll() {
+  if (!tract()) return fit();
+  const next = entrance(model,place.property);
+  // A fresh address leaves out what belonged to an older link.
+  history.pushState(null,'','/' + next.path);
+  go(next);
 }
 function captions() {
   // A printout keeps the caption of the map it shows.
@@ -179,7 +164,7 @@ function captions() {
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
   const pictures = paint.status(active);
   if (pictures) values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
-  $('#caption').textContent = values.join(' · ') || 'Property outlines';
+  $('#caption').textContent = values.join(' · ') || (model.parcels ? 'All layers are off' : 'Property outlines');
 }
 
 async function prepare() {
@@ -201,16 +186,6 @@ async function prepare() {
     },
     clear: clearReport,
   });
-  const controls = [];
-  for (const [id,item] of [...Object.entries(data.properties),['',{title:'Show All'}]]) {
-    const button = document.createElement('button');
-    button.dataset.id = id;
-    button.textContent = item.title;
-    if (item.color) button.style.setProperty('--swatch',item.color);
-    button.onclick = () => choose(id || null);
-    controls.push(button);
-  }
-  $('nav').replaceChildren(...controls);
   $('#credits').textContent = data.credits;
   $('#sources').textContent = data.sources;
   extent = shapes;
@@ -237,9 +212,6 @@ function arrive() {
     const slug = resolveView(location.pathname,outlines,legacy);
     next = new URL(location.href).searchParams.get('view') === 'all' ? null : { property: slug };
   }
-  // A reload, Back and Forward keep the property of the first link.
-  const kept = history.state?.home;
-  home = kept === null || outlines.has(kept) ? kept : next?.property ?? null;
   go(next);
 }
 // A kept protected page already has a decoded map.  Hide it synchronously on
@@ -295,6 +267,7 @@ $('#info').onclick = () => {
 document.addEventListener('keydown',e => { if (e.key === 'Escape') dismiss(); });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
 for (const input of inputs) input.onchange = () => { dismiss(); load(); resize(); };
+$('#all').onclick = showAll;
 $('#fit').onclick = () => fit();
 $('#north').onclick = () => {
   if (view && view.angle) move(center(),center(),1,-view.angle);

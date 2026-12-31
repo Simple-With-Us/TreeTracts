@@ -14,7 +14,7 @@
   <main hidden>
     <header>
       <h1>Property Map</h1>
-      <nav aria-label="Property"></nav>
+      <button id="all">Show All</button>
       <button id="open" hidden>Open Report</button>
       <button id="info" aria-expanded="false" aria-controls="key">Map Key</button>
     </header>
@@ -25,7 +25,7 @@
       <label><input type="checkbox" id="flow" checked> Flow</label>
       <label><input type="checkbox" id="lows"> Low Spots</label>
       <label><input type="checkbox" id="water" checked> Ponds</label>
-      <label id="parcel-layer" hidden><input type="checkbox" id="parcels">
+      <label id="parcel-layer" hidden><input type="checkbox" id="parcels" checked>
         <svg viewBox="0 0 18 18" aria-hidden="true"><g id="parcel-mark" fill="none" stroke-linejoin="round">
           <path stroke="#342847" stroke-width="4" d="M3 4 14 2.5 15.5 14 4.5 15.5Z M8.5 3.2 10 14.8"/>
           <path stroke="#f1d8ff" stroke-width="1.6" d="M3 4 14 2.5 15.5 14 4.5 15.5Z M8.5 3.2 10 14.8"/>
@@ -49,7 +49,7 @@
         <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
         <p><b>Gold areas</b> show modeled low ground.  Rust marks estimated elevations and violet marks unresolved terrain.  No pond depths or dry conditions are inferred.</p>
         <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
-        <p id="parcel-note" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><use href="#parcel-mark"/></svg> <b></b>: <span></span></p>
+        <p id="parcel-note" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><use href="#parcel-mark"/></svg> <b></b>: <span></span>&#160; The colored outlines of the mapped properties belong to this layer.</p>
         <p id="credits"></p>
         <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
       </aside>

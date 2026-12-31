@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderer } from '../viewer/render.mjs';
 
-test('optional parcels draw outside property coverage, below fixed borders, at constant screen width', async t => {
+test('the parcel layer draws every property line, below fixed borders, at constant screen width, or none', async t => {
   class TestPath {
     moveTo(x, y) { this.start = [x, y]; }
     lineTo() {}
@@ -27,7 +27,7 @@ test('optional parcels draw outside property coverage, below fixed borders, at c
     properties: { meadow: { color: '#117733', rings: [ring(0)] } },
     parcels: { rings: [ring(150),ring(160),ring(5000)], area: [[-20,-20],[165,-20],[165,90]] },
   };
-  const paint = renderer(canvas, data);
+  const paint = renderer(canvas, data), plain = renderer(canvas, { properties: data.properties });
   await paint.load({ photo: true, relief: true });
   assert.equal(paint.status({ photo: true, relief: true }), undefined);
   for (const scale of [0.5, 2]) {
@@ -39,11 +39,16 @@ test('optional parcels draw outside property coverage, below fixed borders, at c
     assert.deepEqual(clips.splice(0), [[-20,-20]]);
     strokes.length = 0;
     paint(view, { parcels: false }, 400, 200);
-    assert.deepEqual(strokes.map(s => s.x), [0,0]);
-    strokes.length = 0;
+    assert.deepEqual(strokes, []);
+    const tract = { property: 'meadow', ring: 0 };
+    paint(view, { parcels: false }, 400, 200, tract);
+    assert.deepEqual(strokes, []);
     // A tract in focus is drawn once more, wider.
-    paint(view, {}, 400, 200, { property: 'meadow', ring: 0 });
-    assert.deepEqual(strokes.map(s => s.width * scale), [4.4,2.4,7.4,4.8]);
-    strokes.length = 0;
+    paint(view, { parcels: true }, 400, 200, tract);
+    assert.deepEqual(strokes.splice(0).slice(4).map(s => s.width * scale), [4.4,2.4,7.4,4.8]);
+    clips.length = 0;
+    // Without the layer nothing could bring the outlines back.
+    plain(view, {}, 400, 200, tract);
+    assert.deepEqual(strokes.splice(0).map(s => s.width * scale), [4.4,2.4,7.4,4.8]);
   }
 });
