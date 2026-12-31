@@ -808,6 +808,35 @@ test('public entrances fit a tract and navigate to the protected report only on 
     assert.equal(page.url(), origin + path);
     assert.equal(await page.evaluate(() => history.length), steps);
   }
+
+  // The parcel layer shows or hides every property line, in every view alike.
+  const parcels = page.getByRole('checkbox', { name: /ExampleCAD/i });
+  async function onlyLines() {
+    for (const layer of ['#photo','#relief','#contour','#flow','#lows','#water']) await page.locator(layer).uncheck();
+  }
+  const empty = () => canvas.evaluate(async c => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return !new Uint32Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer).some(pixel => pixel);
+  });
+  for (const [path, title, first] of [['/','Show All',['Meadow','Creek','Hill']],['/Orchard','Meadow',['Meadow','Hill']],
+    ['/West','Tract 2',['Meadow']],['/Creek','Creek',['Creek']],['/Hill','Hill',['Meadow','Hill']]]) {
+    await page.goto(origin + path);
+    await selected(title, title === 'Meadow' || title === 'Tract 2');
+    assert.equal(await parcels.isChecked(), true);
+    await onlyLines();
+    assert.equal(await page.locator('#caption').textContent(), 'ExampleCAD 2026, not a survey');
+    assert.deepEqual(await visible(), first, path);
+    const lines = await bitmap();
+    await parcels.uncheck();
+    assert.equal(await empty(), true, path);
+    assert.equal(await page.locator('#caption').textContent(), 'All layers are off');
+    await click('Show All');
+    assert.equal(await empty(), true, path);
+    if (title === 'Tract 2') await page.goBack();
+    await selected(title, title === 'Meadow' || title === 'Tract 2');
+    await parcels.check();
+    assert.equal(await bitmap(), lines, path);
+  }
   await page.goto(origin + '/orchard');
   await selected('Meadow', true);
   const wholeMeadow = await bitmap();
@@ -824,17 +853,15 @@ test('public entrances fit a tract and navigate to the protected report only on 
     return image;
   });
   const paper = await printed();
-  const parcels = page.getByRole('checkbox', { name: /ExampleCAD/i });
-  assert.equal(await parcels.isChecked(), false);
   const fitted = await bitmap();
   assert.notEqual(fitted, wholeMeadow);
-  await parcels.check();
-  assert.notEqual(await bitmap(), fitted);
   assert.match(await page.locator('#caption').textContent(), /ExampleCAD 2026, not a survey/);
   await click('Map Key');
   await page.getByText('ExampleCAD: Fictional appraisal lines').waitFor();
   await parcels.uncheck();
   assert.doesNotMatch(await page.locator('#caption').textContent(), /ExampleCAD/);
+  assert.notEqual(await printed(), paper);
+  await parcels.check();
   await canvas.press('ArrowRight');
   assert.notEqual(await bitmap(), fitted);
   assert.equal(await printed(), paper);
@@ -884,6 +911,13 @@ test('public entrances fit a tract and navigate to the protected report only on 
   await selected('Tract 2', true);
   await click('Map Key');
   for (const part of ['#parcels','#parcel-note']) assert.equal(await page.locator(part).isVisible(), false);
+  // Outlines that no checkbox controls are always there.
+  await onlyLines();
+  assert.deepEqual(await visible(), ['Meadow']);
+  assert.equal(await page.locator('#caption').textContent(), 'Property outlines');
+  await page.reload();
+  await selected('Tract 2', true);
+  const without = await bitmap();
   await page.goto(origin + '/unknown');
   await page.getByText(/Map unavailable/).waitFor();
   assert.equal(await page.locator('main').isVisible(), false);
@@ -892,7 +926,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   data.properties.meadow.id = 'creek';
   await page.goto(origin + '/West');
   await selected('Tract 2', true);
-  assert.equal(await bitmap(), fitted);
+  assert.equal(await bitmap(), without);
 
   // The browser keeps the first of two equal attributes.
   for (const path of ['','report','//elsewhere.invalid/','/\\elsewhere.invalid/','/\t/elsewhere.invalid/']) {

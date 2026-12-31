@@ -164,7 +164,7 @@ function captions() {
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
   const pictures = paint.status(active);
   if (pictures) values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
-  $('#caption').textContent = values.join(' · ') || 'Property outlines';
+  $('#caption').textContent = values.join(' · ') || (model.parcels ? 'All layers are off' : 'Property outlines');
 }
 
 async function prepare() {

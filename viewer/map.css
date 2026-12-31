@@ -42,12 +42,13 @@ footer strong { flex: none; max-width: 45%; white-space: nowrap; overflow: hidde
 #caption { min-width: 0; overflow-wrap: anywhere }
 @media (max-width: 900px) {
   header, #layers, footer { padding: 4px 7px }
-  header { gap: 5px; flex-wrap: wrap }
+  header { gap: 5px }
   label, header button { font-size: clamp(11px,3.2vw,14px); padding: 4px }
   #layers { gap: 1px 5px; flex-wrap: wrap }
   header button { padding-inline: clamp(4px,4vw - 9px,8px) }
   footer { font-size: 11px; gap: 6px }
-  h1 { font-size: clamp(15px,4.6vw,21px) }
+  /* Where a phone's font is wide, the title takes two lines and the buttons stay. */
+  h1 { font-size: clamp(15px,4.6vw,21px); line-height: 1.1; flex-shrink: 1; white-space: normal }
 }
 @media (max-height: 500px) {
   #layers { flex-wrap: nowrap; overflow-x: auto }

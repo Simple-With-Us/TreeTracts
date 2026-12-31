@@ -323,12 +323,16 @@ export function renderer(canvas, data, changed = () => {}) {
       for (const { line } of shown) stroke(line,'#f1d8ff',1);
       g.restore();
     }
-    for (const { borders, color } of items) for (const border of borders) {
-      stroke(border,'#162b29eb',4.4); stroke(border,color,2.4);
-    }
-    if (tract) {
-      const { borders, color } = items.find(item => item.id === tract.property);
-      stroke(borders[tract.ring],'#162b29',7.4); stroke(borders[tract.ring],color,4.8);
+    // The outlines of the mapped properties are property lines too, so they go
+    // with that layer.  A map without one always shows them.
+    if (layers.parcels || !data.parcels) {
+      for (const { borders, color } of items) for (const border of borders) {
+        stroke(border,'#162b29eb',4.4); stroke(border,color,2.4);
+      }
+      if (tract) {
+        const { borders, color } = items.find(item => item.id === tract.property);
+        stroke(borders[tract.ring],'#162b29',7.4); stroke(borders[tract.ring],color,4.8);
+      }
     }
     g.restore();
     const ponds = pondLayer(view,layers.water ? data.ponds ?? [] : []);
