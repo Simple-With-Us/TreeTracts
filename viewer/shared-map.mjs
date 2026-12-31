@@ -20,18 +20,34 @@ function collection(item, key, valid) {
   return rows;
 }
 
+// A picture with this name holds heights.  A version may follow, as in terrain-2.png.
+export const holdsHeights = name => /^terrain(-[a-z0-9]+)*\.png$/.test(name);
+
 function validRaster(row) {
   if (!Array.isArray(row) || !text(row[0]) || !/^[a-z0-9-]+\.(jpg|webp|png)$/.test(row[0])) return false;
   const [, bounds, grid] = row;
   if (row.length === 2) return numbers(bounds, 4) && bounds[2] > 0 && bounds[3] > 0;
   // Terrain holds heights and takes a rectangle.
-  if (row.length !== 3 || row[0] === 'terrain.png' || bounds !== null || !record(grid)) return false;
+  if (row.length !== 3 || holdsHeights(row[0]) || bounds !== null || !record(grid)) return false;
   const { width, height, matrix, spans } = grid;
   return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0 &&
     numbers(matrix, 6) && matrix[0]*matrix[3] !== matrix[1]*matrix[2] &&
     Array.isArray(spans) && spans.length > 0 && spans.every(s =>
       numbers(s, 3) && s.every(Number.isInteger) && s[0] >= 0 && s[0] < height &&
       s[1] >= 0 && s[1] < s[2] && s[2] <= width);
+}
+
+// Sharper photo pieces in square cells from the corner of an area, coarse to fine.
+// An area is in metres, or in units of its own with a matrix to the metres.
+// The name is part of the address, so new pictures always get a new one.
+const tileName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function validTiles(set) {
+  return record(set) && text(set.name) && tileName.test(set.name) && numbers(set.area, 4) && set.area[2] > 0 && set.area[3] > 0 &&
+    (set.matrix === undefined || (numbers(set.matrix, 6) && set.matrix[0]*set.matrix[3] !== set.matrix[1]*set.matrix[2])) &&
+    Array.isArray(set.levels) && set.levels.length > 0 && set.levels.every((level, i) =>
+      record(level) && Number.isFinite(level.size) && level.size > 0 && Number.isFinite(level.from) && level.from > 0 &&
+      (!i || level.from > set.levels[i-1].from) && set.area[2]*set.area[3]/level.size**2 < 20000 &&
+      (level.missing === undefined || (Array.isArray(level.missing) && level.missing.every(key => /^\d+_\d+$/.test(key)))));
 }
 
 export function parseResponse(name, body) {
@@ -77,14 +93,21 @@ export function parseResponse(name, body) {
       Number.isSafeInteger(e.ring) && e.ring >= 0 && e.ring < properties[e.property].rings.length && text(e.title);
   });
   requireShape(paths.size === entrances.length);
-  const { parcels } = body;
+  const { parcels, latlon, terrainRange = [315,395] } = body;
+  // The heights in feet where the colors of the terrain begin and end.
+  requireShape(numbers(terrainRange, 2) && terrainRange[0] < terrainRange[1]);
+  requireShape(latlon == null || (numbers(latlon, 6) && latlon[1]*latlon[5] !== latlon[2]*latlon[4]));
+  const { owners } = parcels ?? {};
+  requireShape(owners == null || (record(owners) && text(owners.source) && text(owners.caption) && Array.isArray(owners.names) &&
+    owners.names.every(n => record(n) && text(n.name) && Number.isSafeInteger(n.ring) && n.ring >= 0 && n.ring < parcels.rings?.length)));
   requireShape(parcels == null || (record(parcels) && ['label', 'caption', 'source'].every(key => text(parcels[key])) &&
     (parcels.area == null || line(parcels.area, 3)) &&
     Array.isArray(parcels.rings) && parcels.rings.length > 0 && parcels.rings.every(r => line(r, 3))));
   return {
-    ...body, properties, ponds, entrances,
+    ...body, properties, ponds, entrances, terrainRange,
     features: collection(body, 'features', f => record(f) && text(f.kind) && text(f.note) && line(f.ring, 1)),
     rasters: collection(body, 'rasters', validRaster),
+    tiles: collection(body, 'tiles', validTiles),
   };
 }
 
@@ -171,6 +194,13 @@ export function moveView(view, from, to, minScale, { factor = 1, turn = 0 } = {}
   const angle = view.angle + turn;
   const [x, y] = rotate(toGround(view, from), angle);
   return { scale, angle, ox: to[0] - x * scale, oy: to[1] - y * scale };
+}
+
+// The center of the screen stays on the map, so nobody gets lost beside it.
+export function keepNear(view, { width, height }, [left, top, right, bottom]) {
+  const [x, y] = toGround(view, [width/2, height/2]);
+  const [dx, dy] = rotate([x - Math.min(right, Math.max(left, x)), y - Math.min(bottom, Math.max(top, y))], view.angle);
+  return dx || dy ? { ...view, ox: view.ox + dx*view.scale, oy: view.oy + dy*view.scale } : view;
 }
 
 // Keep report data out of the initial map.  Wire openReport only to the explicit

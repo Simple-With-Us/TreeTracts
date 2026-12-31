@@ -1,15 +1,18 @@
 import {
-  fitView, moveView, mapSelection, resolveEntrance, resolveView, parseResponse,
+  fitView, keepNear, moveView, mapSelection, resolveEntrance, resolveView, parseResponse, toGround,
 } from './shared-map.mjs';
 import { renderer } from './render.mjs';
+import { layerList } from './layers.mjs';
+import { tools } from './tools.mjs';
 
 const $ = selector => document.querySelector(selector);
 const canvas = $('canvas'), main = $('main'), status = $('#status');
 const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 const hint = canvas.getAttribute('aria-label').replace('Property map.','');
-const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
-let model, selection, paint, outlines, extent, place, view, hit, loaded;
+// The same limits as in the styles.
+const phone = window.matchMedia('(max-width: 780px) and (min-height: 501px)');
+let model, selection, paint, outlines, extent, bounds, place, view, hit, loaded, extras, slow;
 let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
@@ -33,6 +36,7 @@ function clearReport() {
 
 // Move the focus into a panel, so that it is read out, and back when it closes.
 function reveal(panel, from) {
+  if (narrow()) closeLayers();
   opener = from;
   panel.hidden = false;
   panel.focus({ preventScroll: true });
@@ -49,6 +53,19 @@ function dismiss() {
   $('#detail div').replaceChildren();
 }
 
+// The list of layers stays open while the map is used.  On a phone it gives way to
+// a panel, because both have the foot of the page.
+function narrow() { return phone.matches; }
+function closeLayers() {
+  if ($('#layers').hidden) return;
+  const inside = $('#layers').contains(document.activeElement);
+  $('#layers').hidden = true;
+  $('#stack').setAttribute('aria-expanded','false');
+  if (inside) $('#stack').focus({ preventScroll: true });
+  // The rest of the page has more room again.
+  if (autoFit) resize();
+}
+
 function conceal() {
   ++epoch;
   pending?.abort();
@@ -56,7 +73,9 @@ function conceal() {
   selection?.select(null);
   place = null;
   dismiss();
+  extras?.close();
   main.hidden = true;
+  closeLayers();
   status.hidden = false;
   status.textContent = waiting;
   hit = view = viewSize = undefined;
@@ -65,9 +84,16 @@ function conceal() {
   document.title = 'Property Map · TreeTracts';
 }
 
-function layers() {
-  return Object.fromEntries(inputs.map(input => [input.id, input.checked]));
-}
+const list = layerList($('#layers'),picked => {
+  if (!model) return;
+  $('#only').classList.toggle('hot',list.photoOnly);
+  $('#only span').textContent = list.photoOnly ? 'Show Overlays' : 'Photo Only';
+  // A slider only repaints.  A switch may need pictures that aren't there yet.
+  if (picked) load();
+  else captions();
+  schedule();
+});
+function layers() { return list.state(); }
 function redraw() {
   // This takes the place of a frame that still waits.
   cancelAnimationFrame(frame);
@@ -75,14 +101,23 @@ function redraw() {
   if (!view || main.hidden || printing) return;
   const { width, height } = viewport();
   if (!width || !height) return;
-  hit = paint(view, layers(), width, height, tract());
-  $('#north span').style.transform = 'rotate(' + view.angle + 'rad)';
+  hit = paint(view, layers(), width, height, tract(), controls());
+  extras?.draw(canvas.getContext('2d'),view);
+  detail();
+  const turned = Math.abs(Math.sin(view.angle/2)) > .001;
+  $('#north').hidden = !turned;
+  $('#north svg').style.transform = $('#compass span').style.transform = turned ? 'rotate(' + view.angle + 'rad)' : '';
   // Up to a quarter mile in feet, beyond it in miles.
   const [unit, meters] = 85/view.scale < 402 ? ['ft',.3048] : ['mi',1609.344];
   const most = 85 / (view.scale*meters), base = 10 ** Math.floor(Math.log10(most));
   const length = [5,2,1].map(n => n*base).find(n => n <= most) ?? base;
   $('#scale').style.width = length*meters*view.scale + 'px';
   $('#scale').textContent = Number(length.toPrecision(1)).toLocaleString('en-US') + ' ' + unit;
+}
+function controls() {
+  const from = canvas.getBoundingClientRect();
+  return ['#bar','#zoom','#pick','#tools button','#foot','#open','#layers','aside'].flatMap(s => [...document.querySelectorAll(s)])
+    .map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => [r.left-from.left,r.top-from.top,r.right-from.left,r.bottom-from.top]);
 }
 function schedule() {
   cancelAnimationFrame(frame);
@@ -102,9 +137,7 @@ function resize() {
   if (main.hidden || printing) return;
   const size = viewport();
   if (!size.width || !size.height) return;
-  // Keep the entire canvas for painting.  Fit ends at the left of the tools.
-  const tools = $('#tools');
-  const available = { ...size, width: tools.offsetParent ? Math.max(1, tools.offsetLeft) : size.width };
+  const available = room(size);
   minimum = fitView(extent,null,available).scale;
   if (autoFit || !view || !viewSize) {
     view = fitted(available);
@@ -117,6 +150,17 @@ function resize() {
   }
   viewSize = size;
   redraw();
+}
+// The part of the map that no control covers.  A phone has them above and below, and
+// a wide screen only at the right.  Everything under them is still map.
+function room({ width, height }) {
+  const from = canvas.getBoundingClientRect();
+  const edge = (selector, side, otherwise) => $(selector).offsetParent ? $(selector).getBoundingClientRect()[side] - from[side === 'left' ? 'left' : 'top'] : otherwise;
+  const right = Math.max(1,edge('#tools','left',width));
+  if (!phone.matches) return { width: right, height };
+  const top = edge('#bar','bottom',0), bottom = Math.min(edge('#foot','top',height),$('#layers').hidden ? height : edge('#layers','top',height));
+  // The tools leave the lower part of a phone free, so a wide view may pass under them.
+  return bottom - top > 80 ? { top, width: right + (width-right)/2, height: bottom-top, padding: 14 } : { width: right, height };
 }
 function fit() {
   // A transient panel can cover essentially the whole map on a phone.
@@ -156,17 +200,34 @@ function showAll() {
 function captions() {
   // A printout keeps the caption of the map it shows.
   if (printing) return;
-  const active = layers(), values = [];
-  if (active.photo) values.push(model.aerialLabel);
+  const active = layers(), values = [model.aerialLabel];
   if (active.relief) values.push(model.terrainLabel);
   if (active.contour) values.push(model.contourLabel ?? 'Contours (ft)');
   if (active.flow) values.push(model.flowLabel ?? 'Estimated flow');
   if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
   if (active.water) values.push(model.waterLabel);
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
-  const pictures = paint.status(active);
-  if (pictures) values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
-  $('#caption').textContent = values.join(' · ') || (model.parcels ? 'All layers are off' : 'Property outlines');
+  if (active.names && model.parcels?.owners) values.push(model.parcels.owners.caption);
+  // The map itself shows only the line of the photo.  The key and a printout have all of them.
+  $('#caption').textContent = values.join(' · ');
+  $('#parcel-note').hidden = !(active.parcels && model.parcels);
+  $('#name-note').hidden = !(active.names && model.parcels?.owners);
+  $('#ground-note').hidden = !active.relief;
+  detail();
+}
+// What is still on its way, or missing.  Close-up pieces often come at once, so
+// their line waits a moment.
+function detail() {
+  if (printing || !model) return;
+  const pictures = paint.status(layers()), { waiting = 0, failed = false } = paint.detail ?? {};
+  if (!waiting) { clearTimeout(slow); slow = undefined; }
+  else if (slow === undefined) slow = setTimeout(() => { slow = true; detail(); },1500);
+  const words = pictures === 'missing' ? 'A picture is missing, reload to try again' : pictures ? 'Loading pictures…' :
+    failed ? 'Some photo detail is missing, reload to try again' : waiting && slow === true ? 'Loading a sharper photo…' : model.aerialLabel;
+  if ($('#photo-line').textContent !== words) $('#photo-line').textContent = words;
+  // Only a lack is read out, and only once.
+  const lack = pictures === 'missing' || (!pictures && failed) ? words : '';
+  if ($('#lack').textContent !== lack) $('#lack').textContent = lack;
 }
 
 async function prepare() {
@@ -191,14 +252,31 @@ async function prepare() {
   $('#credits').textContent = data.credits;
   $('#sources').textContent = data.sources;
   extent = shapes;
+  const [low, high] = $('#ground-note').querySelectorAll('span');
+  [low.textContent, high.textContent] = data.terrainRange;
   if (data.parcels) {
-    const { label, source, area, rings } = data.parcels;
-    $('#parcel-layer span').textContent = $('#parcel-note b').textContent = label;
+    const { label, source, area, rings, owners } = data.parcels;
+    $('#parcel-layer b').textContent = $('#parcel-note b').textContent = label;
     $('#parcel-note span').textContent = source;
-    $('#parcel-layer').hidden = $('#parcel-note').hidden = false;
+    $('#parcel-layer').hidden = false;
+    $('#name-layer').hidden = !owners;
+    $('#name-note span').textContent = owners?.source ?? '';
     // Zooming out reaches the last neighbor.  No property has an empty name.
     extent = new Map([...shapes,['',area ? [area] : rings]]);
   }
+  const xs = [...extent.values()].flat(2).map(p => p[0]), ys = [...extent.values()].flat(2).map(p => p[1]);
+  bounds = [xs,ys].map(v => v.reduce((a,b) => Math.min(a,b))).concat([xs,ys].map(v => v.reduce((a,b) => Math.max(a,b))));
+  extras = tools({
+    message: $('#message'), ruler: $('#ruler'), locate: $('#locate'), undo: $('#undo'), done: $('#done'),
+    latlon: data.latlon, redraw: schedule, area: () => bounds,
+    show(point) {
+      autoFit = false;
+      const scale = Math.max(view.scale,2), [x, y] = center(), at = toGround(view,[x,y]);
+      view = moveView(view,[x,y],[x,y],minimum,{ factor: scale/view.scale });
+      move([(point[0]-at[0])*Math.cos(view.angle)*scale - (point[1]-at[1])*Math.sin(view.angle)*scale,
+        (point[0]-at[0])*Math.sin(view.angle)*scale + (point[1]-at[1])*Math.cos(view.angle)*scale],[0,0]);
+    },
+  });
   model = data; paint = draw; selection = state; outlines = shapes;
 }
 // Only the pictures of the layers that are on.  The map is in use meanwhile.
@@ -266,9 +344,20 @@ $('#info').onclick = () => {
   if (open) reveal($('#key'),$('#info'));
   $('#info').setAttribute('aria-expanded',String(open));
 };
-document.addEventListener('keydown',e => { if (e.key === 'Escape') dismiss(); });
+$('#stack').onclick = () => {
+  if (!$('#layers').hidden) return closeLayers();
+  if (narrow()) dismiss();
+  // The switches say what is on the map, so nothing stays hidden behind them.
+  if (list.photoOnly) list.photoOnly = false;
+  $('#layers').hidden = false;
+  $('#stack').setAttribute('aria-expanded','true');
+  $('#layers').focus({ preventScroll: true });
+  if (autoFit) resize();
+};
+$('.shut').onclick = closeLayers;
+$('#only').onclick = () => { list.photoOnly = !list.photoOnly; };
+document.addEventListener('keydown',e => { if (e.key === 'Escape') { dismiss(); closeLayers(); } });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
-for (const input of inputs) input.onchange = () => { dismiss(); load(); resize(); };
 $('#all').onclick = showAll;
 $('#fit').onclick = () => fit();
 $('#north').onclick = () => {
@@ -278,7 +367,7 @@ function center() { return [canvas.clientWidth/2, canvas.clientHeight/2]; }
 function move(from, to, factor = 1, turn = 0) {
   if (!view || printing) return;
   autoFit = false;
-  view = moveView(view,from,to,Math.min(minimum,view.scale),{factor,turn});
+  view = keepNear(moveView(view,from,to,Math.min(minimum,view.scale),{factor,turn}),viewport(),bounds);
   schedule();
 }
 function zoom(factor, point = center()) { move(point,point,factor); }
@@ -337,11 +426,12 @@ canvas.onclick = () => {
   if (point) inspect(point);
 };
 function inspect(point) {
+  if (view && extras?.add(toGround(view,point))) return;
   // The last move may still wait for its frame.
   if (frame) redraw();
   if (!hit) return;
   const notes = hit(point);
-  // On a protected map an empty spot must not close or stop a report.  None is
+  // On a protected map an empty spot must not close or stop a report.  None is
   // open or loading beside the map key.
   if (!notes.length && !isPublic && $('#key').hidden) {
     $('#detail').hidden = true;

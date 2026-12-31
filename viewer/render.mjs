@@ -1,5 +1,7 @@
-import { toScreen, toGround } from './shared-map.mjs';
+import { holdsHeights, toScreen, toGround } from './shared-map.mjs';
 import { pondLayer } from './ponds.mjs';
+import { nameLayer } from './names.mjs';
+import { tileSets } from './tiles.mjs';
 
 function path(points, close = false) {
   const shape = new Path2D();
@@ -50,22 +52,25 @@ function coverage(rings, margin) {
   return mask;
 }
 
-// Packed 2 m terrain: red and green hold tenths of a foot above the base.
-// Decode once, before compositing the independently positioned image layers.
-function relief(image) {
+// Packed terrain:  red and green hold tenths of a foot above the base.  The
+// colors are strong, because the layer usually lets the photo through.  A clear
+// pixel has no height.
+function relief(image, [low, high]) {
   const canvas = document.createElement('canvas');
   const w = canvas.width = image.naturalWidth, h = canvas.height = image.naturalHeight;
   const g = canvas.getContext('2d', { willReadFrequently: true });
   g.drawImage(image, 0, 0);
   const pixels = g.getImageData(0, 0, w, h), rgba = pixels.data;
   const z = Float32Array.from({ length: w*h }, (_, i) => 250 + (rgba[i*4]*256 + rgba[i*4+1])/10);
-  const ramp = [[124,168,152], [177,205,172], [211,220,183], [238,229,194], [227,201,163], [212,181,143]];
+  const has = Uint8Array.from({ length: w*h }, (_, i) => rgba[i*4+3] === 255);
+  const ramp = [[31,138,112], [143,208,122], [244,229,143], [239,155,77], [196,61,43]];
   for (let i = 0; i < z.length; i++) {
-    const x = i % w, y = Math.floor(i / w);
-    const dx = z[i + Number(x < w-1)] - z[i - Number(x > 0)];
-    const dy = z[i + (y < h-1 ? w : 0)] - z[i - (y ? w : 0)];
-    const shade = Math.min(34, Math.max(-40, 10*(dx+dy) / Math.sqrt(1+.12*(dx*dx+dy*dy))));
-    const t = Math.min(ramp.length-1.001, Math.max(0, (z[i]-322)/14)), j = Math.floor(t);
+    if (!has[i]) { rgba[4*i+3] = 0; continue; }
+    const x = i % w, y = Math.floor(i / w), at = (inside, step) => inside && has[i+step] ? z[i+step] : z[i];
+    const dx = at(x < w-1,1) - at(x > 0,-1);
+    const dy = at(y < h-1,w) - at(y > 0,-w);
+    const shade = Math.min(40, Math.max(-60, 14*(dx+dy) / Math.sqrt(1+.12*(dx*dx+dy*dy))));
+    const t = Math.min(ramp.length-1.001, Math.max(0, (z[i]-low)/(high-low)*(ramp.length-1))), j = Math.floor(t);
     for (let c = 0; c < 3; c++) rgba[4*i+c] = ramp[j][c] + (ramp[j+1][c]-ramp[j][c])*(t-j) + shade;
   }
   g.putImageData(pixels, 0, 0);
@@ -87,6 +92,38 @@ function arrow(g, points, scale) {
   g.fillStyle = '#063f70';
   g.fill(path([[4,0],[-4,-3],[-3,0],[-4,3]], true));
   g.restore();
+}
+
+// How far each point is from the start of its line.
+function along(points) {
+  let far = 0;
+  return points.map((p, i) => far += i ? Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1]) : 0);
+}
+// Heights stand on the lines and turn with them.  Their places are spaced by the
+// zoom, so they hold still while the map moves.
+function heights(contours, view) {
+  const list = [], step = 2**Math.ceil(Math.log2(300/view.scale));
+  for (const { z, points, along } of contours) {
+    const long = along.at(-1);
+    if (long*view.scale < 110) continue;
+    for (let far = long < step ? long/2 : step/2; far < long; far += step) {
+      let i = along.findIndex(d => d > far);
+      if (i < 1) i = points.length-1;
+      const part = (far-along[i-1]) / (along[i]-along[i-1] || 1);
+      const at = [0,1].map(k => points[i-1][k] + (points[i][k]-points[i-1][k])*part);
+      let a = i-1, b = i;
+      while (a > 0 && (far-along[a])*view.scale < 12) a--;
+      while (b < points.length-1 && (along[b]-far)*view.scale < 12) b++;
+      const turn = Math.atan2(points[b][1]-points[a][1],points[b][0]-points[a][0]) + view.angle;
+      // Never upside down.
+      list.push({ text: String(z), at, turn: turn - Math.PI*Math.round(turn/Math.PI) });
+    }
+  }
+  return list;
+}
+function light(color) {
+  const [r,g,b] = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  return .299*r + .587*g + .114*b > 128;
 }
 
 function shape(points) {
@@ -176,7 +213,7 @@ function prepare(item) {
   return {
     ...item, bounds: box(item.rings.flat()), mask: coverage(item.rings, 75),
     borders: item.rings.map(r => path(r, true)),
-    contours: (item.contours ?? []).map(([z, p]) => ({ z, ...shape(p) })),
+    contours: (item.contours ?? []).map(([z, p]) => ({ z, ...shape(p), ...(z % 10 ? {} : { along: along(p) }) })),
     flow: (item.flow ?? []).map(([size, warn, p]) => ({ size, warn, ...shape(p) })),
     outside: (item.outside ?? []).map(([,warn,p]) => ({ size: 0, warn, ...shape(p) })),
     lows: (item.lows ?? []).map(p => path(p, true)),
@@ -185,7 +222,7 @@ function prepare(item) {
 
 // The map is in use while its pictures still arrive.  Each one is drawn at its
 // place in the list, whatever order they come in.
-function pictures(rasters, changed) {
+function pictures(rasters, heights, changed) {
   const images = rasters.map(([name, bounds, grid]) => {
     if (!/^[a-z0-9-]+\.(jpg|webp|png)$/.test(name)) throw new Error('Invalid map asset');
     return { name, bounds, grid, layer: grid || name.endsWith('.webp') ? 'photo' : 'relief' };
@@ -197,7 +234,7 @@ function pictures(rasters, changed) {
     img.src = '/map/' + name;
     try {
       await img.decode();
-      const picture = name === 'terrain.png' ? relief(img) : img;
+      const picture = holdsHeights(name) ? relief(img,heights) : img;
       image.draw = grid ? mosaic(picture, grid) : g => g.drawImage(picture,...bounds);
     } catch (error) {
       console.error('Map picture ' + name, error);
@@ -212,13 +249,17 @@ function pictures(rasters, changed) {
   };
 }
 
-// The returned function has two more.  Both look only at the layers they get.
-// load asks for every picture that is neither there nor on its way.  status is
-// 'missing' or 'loading' while a picture is, and undefined when all are there.
+// layers says how solid each layer is, from 0 for hidden to 1, and the ink of the
+// contour lines.  The returned function has two more.  load asks for every picture
+// of a visible layer that is neither there nor on its way, and for pieces that
+// failed.  status is 'missing' or 'loading' while such a picture is, and undefined
+// when all are there.
 export function renderer(canvas, data, changed = () => {}) {
-  const { images, load, status } = pictures(data.rasters ?? [],changed);
+  const { images, load, status } = pictures(data.rasters ?? [],data.terrainRange,changed);
+  const tiles = tileSets(data.tiles ?? [],changed);
   const parcels = (data.parcels?.rings ?? []).map(ring => ({ bounds: box(ring), line: path(ring, true) }));
   const parcelArea = data.parcels?.area && path(data.parcels.area, true);
+  const names = nameLayer(data.parcels?.rings ?? [],data.parcels?.owners?.names ?? [],data.parcels?.area);
   const items = Object.entries(data.properties).map(([id, item]) => ({ ...prepare(item), id }));
   if (items.length) {
     // One fixed extent contains every 75 m coverage buffer, including its edge.
@@ -242,135 +283,182 @@ export function renderer(canvas, data, changed = () => {}) {
     }
   }
   const g = canvas.getContext('2d');
+  let sheet;
 
-  // A tract in focus gets a stronger outline than its neighbors.
-  function paint(view, layers, width, height, tract) {
+  // Lines and areas of one layer overlap.  A layer that lets the photo through is
+  // drawn as a whole first, so nothing shows through itself.
+  function layer(solid, draw) {
+    if (!solid) return;
+    if (solid === 1) {
+      g.save(); draw(g); g.restore();
+      return;
+    }
+    sheet ??= document.createElement('canvas').getContext('2d');
+    if (sheet.canvas.width !== canvas.width || sheet.canvas.height !== canvas.height) {
+      sheet.canvas.width = canvas.width; sheet.canvas.height = canvas.height;
+    }
+    sheet.save();
+    sheet.setTransform(1,0,0,1,0,0);
+    sheet.clearRect(0,0,canvas.width,canvas.height);
+    sheet.setTransform(g.getTransform());
+    sheet.lineJoin = sheet.lineCap = 'round';
+    draw(sheet);
+    sheet.restore();
+    g.save();
+    g.setTransform(1,0,0,1,0,0);
+    g.globalAlpha = solid;
+    g.drawImage(sheet.canvas,0,0);
+    g.restore();
+  }
+
+  // A tract in focus gets a stronger outline than its neighbors.  No label lies under
+  // a control of the page.  Without controls the picture is a printout, which asks
+  // for no more pieces.
+  function paint(view, layers, width, height, tract, controls) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const s = view.scale;
     const ground = box([[-30,-30],[width+30,-30],[width+30,height+30],[-30,height+30]].map(p => toGround(view,p)));
+    const sharpness = s*ratio;
+    // Lines and marks get finer when the whole map is on a small screen.
+    const thick = Math.min(1,.5+s*.6);
+    paint.detail = !controls ? { waiting: 0, failed: false } : tiles.load(box([[0,0],[width,0],[width,height],[0,height]].map(p => toGround(view,p))),sharpness);
     g.setTransform(ratio,0,0,ratio,0,0);
     g.clearRect(0,0,width,height);
     g.lineJoin = g.lineCap = 'round';
     g.save();
     g.translate(view.ox,view.oy); g.rotate(view.angle); g.scale(s,s);
-    for (const { name, layer, draw } of images) {
-      if (!draw || !layers[layer]) continue;
-      g.globalAlpha = layer === 'photo' || name === 'terrain.png' ? 1 : .65;
-      draw(g);
-    }
-    g.globalAlpha = 1;
-    const labels = [];
-    function stroke(line, color, weight, dash = []) {
+    // The photo is the ground of everything, and terrain lies on it.
+    const photo = images.filter(image => image.layer === 'photo'), terrain = images.filter(image => image.layer === 'relief');
+    for (const { draw } of layers.photo ? photo : []) draw?.(g);
+    if (layers.photo) tiles.draw(g,ground,sharpness);
+    layer(layers.relief,g => { for (const { draw } of terrain) draw?.(g); });
+
+    function stroke(g, line, color, weight, dash = []) {
       g.strokeStyle = color; g.lineWidth = weight/s;
       g.setLineDash(dash.map(d => d/s)); g.stroke(line);
     }
-    function flow(records, exterior) {
+    // A local model takes precedence inside its own parcel.  Never join
+    // external paths onto the ends of the photo-edited drainage network.
+    function exclude(g, parcels) {
+      // Intersect complements separately so overlapping rings stay excluded.
+      for (const { outside } of parcels) g.clip(outside,'evenodd');
+    }
+    const near = items.filter(item => visible(item.coverageBounds,ground));
+    function each(g, draw) {
+      for (const item of near) {
+        g.save();
+        g.clip(item.mask);
+        exclude(g,item.neighborExclusions);
+        draw(item);
+        g.restore();
+      }
+    }
+    layer(layers.lows,g => each(g,item => {
+      for (const line of item.lows) {
+        g.fillStyle = '#ffc94366'; g.fill(line); stroke(g,line,'#aa6200',1.5);
+      }
+    }));
+    // Where heights are estimates, every layer that shows the ground says so.  Drainage
+    // across them is dashed instead, so that nothing covers a roof in the photo.
+    layer(Math.max(...['relief','contour','lows'].map(id => layers[id] ?? 0)),g => each(g,item => {
+      for (const [runs,color] of [[item.estimates,'#bd531586'],[item.uncertain,'#7138aab0']]) {
+        g.fillStyle = color;
+        for (const [x,y,n] of runs ?? []) g.fillRect(x,y,n,1);
+      }
+    }));
+    const taken = [...controls ?? []];
+    layer(layers.contour,g => {
+      const bright = light(layers.ink), labels = [];
+      each(g,item => {
+        const lines = item.contours.filter(({ z, bounds }) => (z % 10 === 0 || s >= .45) && visible(bounds,ground));
+        const weight = z => (z % 10 ? .9 : 1.8)*thick;
+        // The edge is dark around a light color and light around a dark one.
+        for (const { z, line } of lines) stroke(g,line,bright ? '#0008' : '#fffc',weight(z) + 1.5*thick);
+        for (const { z, line } of lines) stroke(g,line,layers.ink,weight(z));
+        labels.push(...heights(lines.filter(({ along }) => along),view)
+          .filter(({ at }) => g.isPointInPath(item.mask,...toScreen(view,at).map(v => v*ratio))));
+      });
+      g.setTransform(ratio,0,0,ratio,0,0);
+      g.font = '600 ' + (thick < .75 ? 9.5 : 11.5) + 'px "Segoe UI",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 3; g.strokeStyle = bright ? '#000d' : '#fffe'; g.fillStyle = layers.ink; g.setLineDash([]);
+      for (const { text, at, turn } of labels) {
+        const [x, y] = toScreen(view,at);
+        if (x < 16 || y < 16 || x > width-16 || y > height-16 || taken.some(b => Math.hypot((b[0]+b[2])/2-x,(b[1]+b[3])/2-y) < 64)) continue;
+        taken.push([x-14,y-10,x+14,y+10]);
+        g.save();
+        g.translate(x,y); g.rotate(turn);
+        g.strokeText(text,0,0); g.fillText(text,0,0);
+        g.restore();
+      }
+    });
+    function flow(g, records, exterior) {
       for (const { points, bounds, line, size, warn } of records) {
         if (!visible(bounds,ground)) continue;
         const dash = warn ? [6,4] : exterior ? [1,4] : [];
-        const weight = exterior ? 1.3 : 1 + .55*size;
-        stroke(line,'#efffff9c',weight+1.6,dash);
-        stroke(line,warn ? '#5d5086' : '#126998',weight,dash);
-        if (!exterior || s > .8) arrow(g,points,s);
+        const weight = (exterior ? 1.3 : 1 + .55*size)*thick;
+        stroke(g,line,'#efffff9c',weight+1.6*thick,dash);
+        stroke(g,line,warn ? '#5d5086' : '#126998',weight,dash);
+        if (s > (exterior ? .8 : .25)) arrow(g,points,s);
       }
     }
-    for (const item of items) {
-      if (!(layers.relief || layers.flow || layers.contour || layers.lows) ||
-          !visible(item.coverageBounds,ground)) continue;
-      g.save();
-      g.clip(item.mask);
-      // A local model takes precedence inside its own parcel.  Never join
-      // external paths onto the ends of the photo-edited drainage network.
-      function exclude(parcels) {
-        // Intersect complements separately so overlapping rings stay excluded.
-        for (const { outside } of parcels) g.clip(outside,'evenodd');
-      }
-      exclude(item.neighborExclusions);
-      if (layers.contour) for (const { z, bounds, line, points } of item.contours) {
-        const major = z % 10 === 0;
-        if (!visible(bounds,ground) || (!major && s < .45)) continue;
-        stroke(line,major ? '#694928bf' : '#81532e70',major ? 1.2 : .75);
-        if (major && s > 1) {
-          const point = points[Math.floor(points.length/2)];
-          if (g.isPointInPath(item.mask,...toScreen(view,point).map(x => x*ratio))) {
-            labels.push([z+' ft',toScreen(view,point)]);
-          }
-        }
-      }
-      if (layers.lows) for (const line of item.lows) {
-        g.fillStyle = '#ffc94366'; g.fill(line); stroke(line,'#aa6200',1.5);
-      }
-      if (layers.relief || layers.flow || layers.contour || layers.lows) {
-        for (const [runs,color] of [[item.estimates,'#bd531586'],[item.uncertain,'#7138aab0']]) {
-          g.fillStyle = color;
-          for (const [x,y,n] of runs ?? []) g.fillRect(x,y,n,1);
-        }
-      }
-      if (layers.flow) {
-        flow(item.flow,false);
-        if (item.outside.length) { exclude(item.exclusions); flow(item.outside,true); }
-      }
-      g.restore();
-    }
-    if (layers.parcels) {
+    layer(layers.flow,g => each(g,item => {
+      flow(g,item.flow,false);
+      if (item.outside.length) { exclude(g,item.exclusions); flow(g,item.outside,true); }
+    }));
+    // The outlines of the mapped properties are property lines too, so they go
+    // with that layer.  A map without one always shows them.
+    layer(data.parcels ? layers.parcels : 1,g => {
       const shown = parcels.filter(({ bounds }) => visible(bounds,ground));
       g.save();
       if (parcelArea) g.clip(parcelArea);
       // Neighbors share their borders, so one must not cover the other's line.
-      for (const { line } of shown) stroke(line,'#342847cf',2.2);
-      for (const { line } of shown) stroke(line,'#f1d8ff',1);
+      for (const { line } of shown) stroke(g,line,'#1b1f1ab0',2.4*thick);
+      for (const { line } of shown) stroke(g,line,'#f1d8ff',1.1*thick);
       g.restore();
-    }
-    // The outlines of the mapped properties are property lines too, so they go
-    // with that layer.  A map without one always shows them.
-    if (layers.parcels || !data.parcels) {
       for (const { borders, color } of items) for (const border of borders) {
-        stroke(border,'#162b29eb',4.4); stroke(border,color,2.4);
+        stroke(g,border,'#162b29eb',4.4*thick); stroke(g,border,color,2.4*thick);
       }
       if (tract) {
         const { borders, color } = items.find(item => item.id === tract.property);
-        stroke(borders[tract.ring],'#162b29',7.4); stroke(borders[tract.ring],color,4.8);
+        stroke(g,borders[tract.ring],'#162b29',7.4); stroke(g,borders[tract.ring],color,4.8);
       }
-    }
+    });
     g.restore();
     const ponds = pondLayer(view,layers.water ? data.ponds ?? [] : []);
-    ponds.draw(g);
+    layer(layers.water,g => ponds.draw(g));
     const targets = [];
-    for (const { kind, ring, note } of data.features ?? []) {
-      if (!(kind === 'historical' ? layers.water : kind === 'dry_low_modeled' ? layers.lows : layers.flow)) continue;
+    for (const [solid, kinds] of [[layers.water,['historical']],[layers.lows,['dry_low_modeled']],[layers.flow,null]]) {
+      if (!solid) continue;
+      const some = (data.features ?? []).filter(({ kind }) => kinds ? kinds.includes(kind) : !['historical','dry_low_modeled'].includes(kind));
+      layer(solid,g => { for (const feature of some) mark(g,feature); });
+    }
+    function mark(g, { kind, ring, note }) {
       const points = ring.map(p => toScreen(view,p));
       const [x0,y0,x1,y1] = box(points), x = (x0+x1)/2, y = (y0+y1)/2;
-      if (x < -40 || y < -40 || x > width+40 || y > height+40) continue;
+      if (x < -40 || y < -40 || x > width+40 || y > height+40) return;
       targets.push({x,y,note});
-      g.save();
+      taken.push([x-10,y-10,x+10,y+10]);
       const p = path(points);
+      g.setLineDash([]);
       if (kind === 'historical' || kind === 'portal') {
-        p.moveTo(x+4,y); p.arc(x,y,4,0,2*Math.PI);
+        p.moveTo(x+4*thick,y); p.arc(x,y,4*thick,0,2*Math.PI);
         if (kind === 'portal') { g.fillStyle = '#b7ebff'; g.fill(p); }
       } else if (kind === 'crossing') {
-        p.moveTo(x-3,y-3); p.lineTo(x+3,y+3); p.moveTo(x+3,y-3); p.lineTo(x-3,y+3);
+        const a = 3*thick;
+        p.moveTo(x-a,y-a); p.lineTo(x+a,y+a); p.moveTo(x+a,y-a); p.lineTo(x-a,y+a);
       } else if (kind !== 'culvert') g.setLineDash([4,3]);
-      g.strokeStyle = kind === 'culvert' ? '#122a2b' : '#fffc'; g.lineWidth = 4; g.stroke(p);
+      g.strokeStyle = kind === 'culvert' ? '#122a2b' : '#fffc'; g.lineWidth = 4*thick; g.stroke(p);
       g.strokeStyle = kind === 'culvert' ? '#fff' : kind === 'historical' ? '#075989' : '#674572';
-      g.lineWidth = 2; g.stroke(p);
-      g.restore();
+      g.lineWidth = 2*thick; g.stroke(p);
     }
-    g.font = 'bold 11px system-ui'; g.textAlign = 'center';
-    g.lineWidth = 3; g.strokeStyle = '#ffffffe0'; g.fillStyle = '#583316';
-    const used = new Set();
-    for (const [text,[x,y]] of labels) {
-      if (x < 18 || x > width-18 || y < 15 || y > height-15) continue;
-      const cell = Math.floor(x/100)+','+Math.floor(y/65);
-      if (used.has(cell)) continue;
-      used.add(cell);
-      g.strokeText(text,x,y); g.fillText(text,x,y);
-    }
+    paint.names = [];
+    layer(layers.names,g => { paint.names = names(g,view,width,height,ground,taken); });
     return point => [
       ...ponds.hit(point).map(id => data.ponds.find(o => o.id === id).note),
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),
     ];
   }
-  return Object.assign(paint,{ load, status });
+  return Object.assign(paint,{ status, load(layers) { tiles.retry(); return load(layers); } });
 }

@@ -12,52 +12,71 @@
 <body>
   <p id="status" role="status">Loading map…</p>
   <main hidden>
-    <header>
-      <h1>Property Map</h1>
-      <button id="all">Show All</button>
-      <button id="open" hidden>Open Report</button>
-      <button id="info" aria-expanded="false" aria-controls="key">Map Key</button>
-    </header>
-    <section aria-label="Map layers" id="layers">
-      <label><input type="checkbox" id="photo" checked> Aerial</label>
-      <label><input type="checkbox" id="relief" checked> Terrain</label>
-      <label><input type="checkbox" id="contour"> Contours</label>
-      <label><input type="checkbox" id="flow" checked> Flow</label>
-      <label><input type="checkbox" id="lows"> Low Spots</label>
-      <label><input type="checkbox" id="water" checked> Ponds</label>
-      <label id="parcel-layer" hidden><input type="checkbox" id="parcels" checked>
-        <svg viewBox="0 0 18 18" aria-hidden="true"><g id="parcel-mark" fill="none" stroke-linejoin="round">
-          <path stroke="#342847" stroke-width="4" d="M3 4 14 2.5 15.5 14 4.5 15.5Z M8.5 3.2 10 14.8"/>
-          <path stroke="#f1d8ff" stroke-width="1.6" d="M3 4 14 2.5 15.5 14 4.5 15.5Z M8.5 3.2 10 14.8"/>
-        </g></svg>
-        <span></span></label>
-    </section>
-    <div id="frame">
-      <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus.  Enter opens the notes at the center."></canvas>
-      <div id="aim" aria-hidden="true"></div>
-      <div id="tools">
-        <button id="north" aria-label="Face north"><span>↑</span>N</button>
+    <h1>Property Map</h1>
+    <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus.  Enter opens the notes at the center."></canvas>
+    <div id="aim" aria-hidden="true"></div>
+    <div id="bar">
+      <button id="all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Show All</button>
+      <button id="info" aria-expanded="false" aria-controls="key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3M4 12h3M4 18h3M11 6h9M11 12h9M11 18h9"/></svg>Map Key</button>
+      <button id="only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Photo Only</span></button>
+    </div>
+    <div id="message" hidden>
+      <p role="status"></p>
+      <button id="undo" hidden>Undo</button><button id="done">Done</button>
+    </div>
+    <div id="tools">
+      <div class="group" id="zoom">
         <button id="plus" aria-label="Zoom in">+</button>
         <button id="minus" aria-label="Zoom out">−</button>
-        <button id="fit" aria-label="Fit selection">Fit</button>
       </div>
-      <aside id="key" tabindex="-1" aria-label="Map key" hidden>
-        <button class="close" aria-label="Close map key">×</button>
-        <h2>Reading The Map</h2>
-        <p id="sources"></p>
-        <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates, or move it into the circle with the arrow keys and press Enter.</p>
-        <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
-        <p><b>Gold areas</b> show modeled low ground.  Rust marks estimated elevations and violet marks unresolved terrain.  No pond depths or dry conditions are inferred.</p>
-        <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
-        <p id="parcel-note" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><use href="#parcel-mark"/></svg> <b></b>: <span></span>&#160; The colored outlines of the mapped properties belong to this layer.</p>
-        <p id="credits"></p>
-        <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
-      </aside>
-      <aside id="detail" tabindex="-1" aria-label="Details" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
-      <aside id="report" tabindex="-1" aria-label="Report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
-      <output id="scale"></output>
+      <div class="group" id="pick">
+        <button id="fit" aria-label="Fit selection" title="Back to the first view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>
+        <button id="locate" aria-label="My location" aria-pressed="false" title="My location" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+        <button id="ruler" aria-label="Measure" aria-pressed="false" title="Measure a distance or an area"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></button>
+        <button id="stack" aria-label="Map layers" aria-expanded="false" aria-controls="layers" title="Map layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg></button>
+      </div>
+      <button id="north" aria-label="Face north" title="Turn north up" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="up" d="M12 2l4.5 10h-9z"/><path class="down" d="M12 22l4.5-10h-9z"/></svg></button>
     </div>
-    <footer><strong id="selection"></strong><span id="caption"></span></footer>
+    <section id="layers" tabindex="-1" aria-label="Map layers" hidden>
+      <div class="head"><h2>Map Layers</h2><button class="shut" aria-label="Close map layers">×</button></div>
+      <div class="list">
+        <h3>Lines and Names</h3>
+        <div class="row" id="parcel-layer" hidden><label><input type="checkbox" role="switch" id="parcels" checked><i class="mark line"></i><span><b></b> <small>property lines</small></span></label></div>
+        <div class="row" id="name-layer" hidden><label><input type="checkbox" role="switch" id="names" checked><i class="mark name">A</i><span>owner names</span></label></div>
+        <h3>Water</h3>
+        <div class="row"><label><input type="checkbox" role="switch" id="flow" checked><i class="mark flow"></i><span>water flow <small>modeled</small></span></label></div>
+        <div class="row"><label><input type="checkbox" role="switch" id="water" checked><i class="mark pond"></i><span>ponds</span></label></div>
+        <h3>Ground</h3>
+        <div class="row"><label><input type="checkbox" role="switch" id="relief"><i class="mark ramp"></i><span>terrain colors <small>low to high</small></span></label></div>
+        <div class="row"><label><input type="checkbox" role="switch" id="contour"><i class="mark contour"></i><span>contour lines</span></label>
+          <div class="inks" role="group" aria-label="Color of the contour lines"></div></div>
+        <div class="row"><label><input type="checkbox" role="switch" id="lows"><i class="mark low"></i><span>low spots <small>modeled</small></span></label></div>
+        <button id="reset" hidden>Reset All Sliders</button>
+      </div>
+    </section>
+    <aside id="key" tabindex="-1" aria-label="Map key" hidden>
+      <button class="close" aria-label="Close map key">×</button>
+      <h2>Reading The Map</h2>
+      <p id="sources"></p>
+      <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates, or move it into the circle with the arrow keys and press Enter.</p>
+      <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
+      <p id="ground-note" hidden><b>Terrain colors</b> run from green, about <span></span> ft above sea level or lower, to red, about <span></span> ft or higher.</p>
+      <p><b>Gold areas</b> show modeled low ground.  Terrain colors, contour lines and low spots mark estimated elevations in rust and unresolved terrain in violet.  No pond depths or dry conditions are inferred.</p>
+      <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
+      <p id="parcel-note" hidden><i class="mark line"></i> <b></b>: <span></span>&#160; The colored outlines of the mapped properties belong to this layer.</p>
+      <p id="name-note" hidden><i class="mark name">A</i> <b>Owner names</b>: <span></span></p>
+      <p id="credits"></p>
+      <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
+    </aside>
+    <aside id="detail" tabindex="-1" aria-label="Details" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
+    <aside id="report" tabindex="-1" aria-label="Report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
+    <div id="foot">
+      <div><output id="scale"></output><span id="compass" aria-hidden="true">N <span>↑</span></span></div>
+      <p><strong id="selection"></strong><span id="photo-line"></span></p>
+    </div>
+    <button id="open" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/></svg>Open Report</button>
+    <p id="lack" role="status"></p>
+    <footer><span id="caption"></span></footer>
   </main>
 </body>
 </html>

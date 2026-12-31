@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { nameLayer, places } from '../viewer/names.mjs';
+import { measure, toMap } from '../viewer/tools.mjs';
+import { parseResponse, toScreen } from '../viewer/shared-map.mjs';
+
+// Letters are 6 pixels wide here.  Records the box behind each name.
+function sheet() {
+  const boxes = [], text = [];
+  return { boxes, text, save() {}, restore() {}, beginPath() {}, fill() {},
+    roundRect(x, y, w, h) { boxes.push([x,y,x+w,y+h]); }, fillText(words) { text.push(words); },
+    measureText: words => ({ width: words.length*6 }) };
+}
+const view = { ox: 0, oy: 0, angle: 0, scale: 1 };
+const square = (x, y, w, h = w) => [[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+const draw = (layer, camera = view, taken = [], size = [1000,800]) => {
+  const g = sheet();
+  const k = size.map(v => v/camera.scale), x = -camera.ox/camera.scale, y = -camera.oy/camera.scale;
+  return { g, shown: layer(g,camera,...size,[x,y,x+k[0],y+k[1]],taken) };
+};
+
+test('a name stands inside its own outline, also in a bent one, and never on another label', () => {
+  // The middle of an L is not part of it.
+  const bent = [[0,0],[400,0],[400,90],[90,90],[90,400],[0,400]], other = square(120,120,280);
+  const names = [{ ring: 0, name: 'Example Owner' },{ ring: 1, name: 'Second Owner' }];
+  const { g, shown } = draw(nameLayer([bent,other],names));
+  assert.deepEqual(shown.map(s => s.name).sort(), ['Example Owner','Second Owner']);
+  const own = { 'Example Owner': ([x, y]) => (x > 0 && x < 400 && y > 0 && y < 90) || (x > 0 && x < 90 && y > 0 && y < 400),
+    'Second Owner': ([x, y]) => x > 120 && x < 400 && y > 120 && y < 400 };
+  shown.forEach(({ name }, i) => {
+    const [l, t, r, b] = g.boxes[i];
+    for (const corner of [[l,t],[r,t],[r,b],[l,b]]) assert(own[name](corner), `${name} at ${corner}`);
+  });
+  // A label that is there already keeps its place.
+  const taken = [[0,0,400,90],[0,0,90,400]];
+  assert.deepEqual(draw(nameLayer([bent,other],names),view,taken).shown.map(s => s.name), ['Second Owner']);
+  assert.equal(taken.length, 3);
+});
+
+test('two owners of one outline share its label, and an outline without a name stays empty', () => {
+  const rings = [square(0,0,400),square(500,0,400)];
+  const { g, shown } = draw(nameLayer(rings,[{ ring: 0, name: 'First Owner' },{ ring: 0, name: 'Second Owner' }]));
+  assert.deepEqual(shown.map(s => s.name), ['First Owner / Second Owner']);
+  assert.deepEqual(g.text, ['First Owner','Second Owner']);
+});
+
+test('small outlines wait for more room, one owner isn’t repeated close by, and names end with the area', () => {
+  const rings = [square(0,0,60,20),square(100,0,150),square(260,0,150)];
+  const names = rings.map((_, ring) => ({ ring, name: ring ? 'Example Owner' : 'Tiny Parcel' }));
+  assert.equal(draw(nameLayer(rings,names)).shown.length, 1);
+  const close = { ...view, scale: 3 };
+  assert.deepEqual(draw(nameLayer(rings,names),close,[],[1400,800]).shown.map(s => s.name), ['Example Owner','Example Owner','Tiny Parcel']);
+  const area = square(-10,-10,170,500);
+  const { g } = draw(nameLayer([square(0,0,900,400)],[{ ring: 0, name: 'Example Owner' }],area));
+  assert(g.boxes[0][2] <= 160);
+});
+
+test('a name finds a place in a parcel much larger than the screen and holds still while the map moves', () => {
+  const layer = nameLayer([square(0,0,5000)],[{ ring: 0, name: 'Example Owner' }]);
+  // Far from the middle of the parcel.
+  const first = { ...view, ox: -4*700, oy: -4*700, scale: 4 }, moved = { ...first, ox: first.ox-25, oy: first.oy+10 };
+  const [a, b] = [first,moved].map(camera => draw(layer,camera).shown[0]);
+  assert(a && b);
+  assert.deepEqual([b.x-a.x,b.y-a.y], [-25,10]);
+  assert.equal(places(square(0,0,100)).length > 1, true);
+});
+
+test('map data ties each owner name to one outline', () => {
+  const ring = square(0,0,10);
+  const data = names => ({
+    properties: { meadow: { title: 'Meadow', color: '#112233', rings: [ring] } }, reportOwner: 'meadow',
+    credits: 'Example', sources: 'Example', aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water',
+    parcels: { label: 'CAD', caption: 'Lines', source: 'Example', rings: [ring,ring], owners: { caption: 'Names 2026', source: 'Example', names } },
+  });
+  parseResponse('map.json',data([{ ring: 1, name: 'Example Owner' }]));
+  for (const wrong of [{ ring: 2, name: 'Example Owner' },{ ring: -1, name: 'Example Owner' },{ ring: 0, name: ' ' },{ name: 'Example Owner' }]) {
+    assert.throws(() => parseResponse('map.json',data([wrong])));
+  }
+});
+
+test('photo pieces need an area, rising sharpness and a plain name', () => {
+  const data = set => ({
+    properties: { meadow: { title: 'Meadow', color: '#112233', rings: [square(0,0,10)] } }, reportOwner: 'meadow',
+    credits: 'Example', sources: 'Example', aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water', tiles: [set],
+  });
+  const good = { name: 'field-2026', area: [0,0,100,100], levels: [{ size: 50, from: 1, missing: ['0_1'] },{ size: 10, from: 4 }] };
+  parseResponse('map.json',data(good));
+  parseResponse('map.json',data({ ...good, matrix: [.5,0,0,.5,9,9] }));
+  for (const wrong of [{ name: '../field' },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
+    { levels: [{ size: 50, from: 4 },{ size: 10, from: 4 }] },{ levels: [{ size: 50, from: 1, missing: ['a'] }] },{ levels: [{ size: .01, from: 1 }] }]) {
+    assert.throws(() => parseResponse('map.json',data({ ...good, ...wrong })), JSON.stringify(wrong));
+  }
+});
+
+test('the ruler measures length and area, and a position lands on its place', () => {
+  assert.deepEqual(measure([[0,0],[30,40]]), { length: 50, area: 0 });
+  assert.deepEqual(measure([[0,0],[100,0],[100,100],[0,100]]), { length: 300, area: 10000 });
+  const latlon = [40,1e-7,-9e-6,-90,1.1e-5,2e-7], place = [123,-456];
+  const latitude = latlon[0]+latlon[1]*place[0]+latlon[2]*place[1], longitude = latlon[3]+latlon[4]*place[0]+latlon[5]*place[1];
+  toMap(latlon,latitude,longitude).forEach((v, i) => assert(Math.abs(v-place[i]) < 1e-3));
+  assert.deepEqual(toScreen(view,place), place);
+});

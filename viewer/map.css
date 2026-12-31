@@ -1,64 +1,188 @@
+/* The look of the tree farm map:  the photo fills the page, and white controls
+   lie on it.  An upright phone gets joined buttons and a sheet of layers. */
 * { box-sizing: border-box }
-:root { font: 15px/1.35 system-ui, sans-serif; color: #143b33; background: #f7f8f2; color-scheme: light }
-body, h1, h2, p { margin: 0 }
-[hidden] { display: none !important }
-#status { padding: 2rem; text-align: center }
-/* Everything stays clear of a notch and the bar at the bottom of a phone. */
-main { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); height: 100vh; height: 100dvh; display: grid; grid-template: auto auto minmax(0,1fr) auto / minmax(0,1fr) }
-header, #layers, footer, label { display: flex; align-items: center }
-header, #layers, footer { padding: 8px 16px; gap: 12px }
-header { background: white; border-bottom: 1px solid #d5dfd9 }
-h1 { font: 700 25px Georgia, serif; letter-spacing: -.8px; margin-right: auto; flex: none; white-space: nowrap }
-h2 { font-size: 16px }
-label, header button { flex: none }
-button, label { font: 600 14px/1.25 system-ui, sans-serif; cursor: pointer; color: inherit; white-space: nowrap; border-radius: 8px; min-height: 40px }
-button { padding: 6px 12px; background: white; border: 1px solid #ccdad0 }
-button:hover, label:hover { background: #e6f0e9 }
-/* The one filled button is the action. */
-#open { background: #155945; color: white; border-color: transparent }
-#open:hover { background: #0f4737 }
-#layers { background: #f7f8f2; padding-block: 4px; gap: 8px; overflow-x: auto }
-label { gap: 6px; padding: 0 4px }
-#parcel-layer svg, #parcel-note svg { width: 18px; height: 18px; flex: none; vertical-align: -4px }
-input { accent-color: #166448; width: 17px; height: 17px; margin: 0 }
-#frame { position: relative; overflow: hidden; background: repeating-linear-gradient(130deg,#edf0e7 0 6px,#e6e9df 6px 7px) }
-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab }
-canvas:active { cursor: grabbing }
-/* As wide as the reach of Enter and of a finger. */
-#aim { display: none; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border: 2px solid #143b33; border-radius: 50%; box-shadow: 0 0 0 2px white, inset 0 0 0 2px white; pointer-events: none }
-canvas:focus-visible + #aim { display: block }
-#tools { position: absolute; right: 12px; top: 12px; display: grid; gap: 4px }
-#tools button { width: 44px; height: 44px; padding: 0; font-size: 23px; box-shadow: 0 2px 6px #00261d26 }
-#tools #fit, #tools #north { font-size: 14px }
-#north span { display: block; line-height: 18px; font-size: 22px; color: #a93c25 }
-aside { position: absolute; z-index: 1; left: 12px; top: 12px; width: min(335px, 100% - 80px); max-height: calc(100% - 24px); overflow: auto; padding: 16px; border-radius: 12px; box-shadow: 0 2px 24px #123c3338; background: #fffffff7; font-size: 14px }
-aside:focus-visible { outline: 2px solid #143b33; outline-offset: 2px }
-aside p + p, h2 + p { margin-top: 12px }
-#lock a { display: inline-block; padding: 10px 0; color: #155945 }
-.close { float: right; font-size: 22px; min-width: 40px; margin: -6px -6px 6px 8px }
-#scale { white-space: nowrap; position: absolute; left: 14px; bottom: 12px; pointer-events: none; text-align: center; font-size: 12px; font-weight: bold; color: #102e25; background: #ffffffe0; border: solid currentColor; border-width: 0 2px 2px }
-footer { font-size: 13px; border-top: 1px solid #ccd8cd }
-footer strong { flex: none; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#caption { min-width: 0; overflow-wrap: anywhere }
-@media (max-width: 900px) {
-  header, #layers, footer { padding: 4px 7px }
-  header { gap: 5px }
-  label, header button { font-size: clamp(11px,3.2vw,14px); padding: 4px }
-  #layers { gap: 1px 5px; flex-wrap: wrap }
-  header button { padding-inline: clamp(4px,4vw - 9px,8px) }
-  footer { font-size: 11px; gap: 6px }
-  /* Where a phone's font is wide, the title takes two lines and the buttons stay. */
-  h1 { font-size: clamp(15px,4.6vw,21px); line-height: 1.1; flex-shrink: 1; white-space: normal }
+:root {
+  --ink: #1b1f1a; --mut: #5a6258; --line: #dde2d9; --soft: #f3f5f0; --green: #17694e; --night: #20261f;
+  --in: 16px;
+  --left: max(var(--in),env(safe-area-inset-left)); --right: max(var(--in),env(safe-area-inset-right));
+  --top: max(var(--in),env(safe-area-inset-top)); --bottom: max(var(--in),env(safe-area-inset-bottom));
+  font: 15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif; color: var(--ink); background: var(--night); color-scheme: light;
 }
+body, h1, h2, h3, p { margin: 0 }
+body { overscroll-behavior: none }
+[hidden] { display: none !important }
+button, input { font: inherit; color: inherit }
+button { cursor: pointer; border: 0; background: white; padding: 0 }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #0b573b; outline-offset: 2px }
+#status { padding: 2rem; text-align: center; color: white }
+main { position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none }
+h1, #lack, footer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+/* Thin slanted lines mark ground without a picture. */
+canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; background: repeating-linear-gradient(130deg,#20261f 0 8px,#2c342b 8px 9px) }
+canvas:active { cursor: grabbing }
+canvas:focus { outline: none }
+canvas:focus-visible { outline: 3px solid #ffe58a; outline-offset: -3px }
+.measuring canvas { cursor: crosshair }
+/* As wide as the reach of Enter and of a finger. */
+#aim { display: none; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border: 2px solid var(--ink); border-radius: 50%; box-shadow: 0 0 0 2px white, inset 0 0 0 2px white; pointer-events: none }
+canvas:focus-visible + #aim { display: block }
+
+/* Top left */
+#bar { position: absolute; left: var(--left); top: var(--top); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 304px; max-width: calc(100% - var(--left) - var(--right) - 56px); background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005 }
+#bar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 3px 2px; color: var(--green); font-size: 12px; font-weight: 600; line-height: 1.1 }
+#bar button:first-child { border-radius: 10px 0 0 10px }
+#bar button:last-child { border-radius: 0 10px 10px 0 }
+#bar button + button { box-shadow: inset 1px 0 0 var(--line) }
+#bar svg { width: 18px; height: 18px }
+#bar button:is(.hot,[aria-expanded=true]) { background: var(--green); color: white; box-shadow: none }
+#bar button:not(.hot,[aria-expanded=true]):hover { background: var(--soft) }
+
+/* Right */
+#tools { position: absolute; right: var(--right); top: var(--top); display: grid; gap: 7px }
+.group { display: contents }
+#tools button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; box-shadow: 0 1px 5px #0005; font-size: 22px; line-height: 1 }
+#tools button:hover { background: var(--soft) }
+#tools button:is([aria-pressed=true],[aria-expanded=true]) { background: var(--green); color: white }
+#north svg { width: 32px; height: 32px; stroke: none }
+.up { fill: #c22f1e }
+.down { fill: #8b948d }
+
+/* Bottom */
+#foot { position: absolute; left: var(--left); bottom: var(--bottom); max-width: calc(100% - var(--left) - var(--right)); padding: 5px 10px 6px; border-radius: 8px; background: #1b1f1ae6; color: white; font-size: 12.5px; line-height: 1.3; pointer-events: none }
+#foot > div { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px }
+#scale { display: block; padding-bottom: 3px; border-bottom: 4px solid white; white-space: nowrap }
+#compass > span { display: inline-block }
+#foot p { margin-top: 5px }
+#foot p:not(:has(> :not(:empty))) { display: none }
+#selection:not([hidden])::after { content: " · " }
+#open { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; background: var(--green); color: white; font-weight: 600; box-shadow: 0 2px 10px #0007 }
+#open:hover { background: #11543e }
+
+/* A message about the ruler or the location */
+#message { position: absolute; top: var(--top); left: calc(var(--left) + 316px); right: calc(var(--right) + 56px); margin: 0 auto; width: fit-content; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 7px 10px 7px 14px; border-radius: 9px; background: #1b1f1aee; color: white; font-size: 14px }
+#message button { min-height: 36px; padding: 0 12px; border: 1px solid #fff8; border-radius: 6px; background: none; color: white }
+
+/* Panels */
+aside, #layers { background: white; border-radius: 12px; box-shadow: 0 4px 18px #0007 }
+:is(aside,#layers):focus-visible { outline: 2px solid #0b573b; outline-offset: -2px }
+aside { position: absolute; z-index: 1; left: var(--left); top: calc(var(--top) + 58px); width: min(340px,100% - var(--left) - var(--right) - 56px); max-height: calc(100% - var(--top) - var(--bottom) - 136px); overflow: auto; overscroll-behavior: contain; padding: 14px 16px; font-size: 14px; user-select: text; -webkit-user-select: text }
+aside p + p, h2 + p { margin-top: 11px }
+h2 { font-size: 15.5px }
+#lock a { display: inline-block; padding: 10px 0; color: var(--green) }
+.close, .shut { width: 44px; height: 44px; color: var(--mut); background: none; font-size: 22px; line-height: 1 }
+.close { float: right; margin: -10px -12px 4px 8px }
+#layers { position: absolute; z-index: 2; right: calc(var(--right) + 54px); top: var(--top); width: 340px; max-width: calc(100% - var(--left) - var(--right) - 54px); max-height: calc(100% - var(--top) - var(--bottom)); display: flex; flex-direction: column; font-size: 14.5px }
+.head { flex: none; display: flex; align-items: center; justify-content: space-between; padding-left: 16px; border-bottom: 1px solid var(--line) }
+.list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 16px 14px }
+h3 { margin: 12px 0 2px; font-size: 14px; color: var(--mut) }
+h3:not(:has(+ .row:not([hidden]))) { display: none }
+.row + .row { border-top: 1px solid var(--line) }
+.row label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer }
+.row label span { min-width: 0; overflow-wrap: anywhere; line-height: 1.25 }
+.row b { font-weight: 400 }
+small { font-size: 12.5px; color: #4b544e }
+[role=switch] { appearance: none; -webkit-appearance: none; flex: none; margin: 0; width: 44px; height: 26px; border-radius: 13px; background: #6d766a radial-gradient(circle at 50% 50%,#fff 9.5px,#fff0 10.5px) no-repeat -9px 0/44px 26px; cursor: pointer }
+[role=switch]:checked { background-color: var(--green); background-position: 9px 0 }
+/* A slider runs from solid to see-through.  Everything to touch is 44px tall. */
+.fade { display: flex; align-items: center; height: 44px; gap: 3px }
+.fade i { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--green); border-radius: 50%; background: var(--green) }
+.fade input + i { background: none; opacity: .55 }
+.fade input { flex: 1; min-width: 0; height: 44px; margin: 0 -6px; appearance: none; -webkit-appearance: none; background: none; cursor: pointer; touch-action: none }
+.fade input::-webkit-slider-runnable-track { height: 44px; background: linear-gradient(90deg,#17694e,#17694e1c) center/calc(100% - 26px) 8px no-repeat }
+.fade input::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 44px; border: 0; box-shadow: none; background: radial-gradient(circle,#fff 10.5px,#17694e 11.5px 13px,#17694e00 14px) }
+.fade input::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg,#17694e,#17694e1c) }
+.fade input::-moz-range-thumb { width: 24px; height: 24px; border: 2px solid #17694e; border-radius: 50%; background: white }
+.fade button { flex: none; width: 74px; height: 44px; background: none; text-align: right; font-size: 13.5px; color: #4b544e; font-variant-numeric: tabular-nums }
+.fade button:not(:disabled) { color: var(--green); text-decoration: underline; text-underline-offset: 3px }
+.fade button:disabled { cursor: default }
+.inks { display: flex; flex-wrap: wrap; margin: 0 0 6px -8px }
+.inks > * { position: relative; width: 44px; height: 44px; display: grid; place-items: center; background: none; cursor: pointer }
+.inks > *::before { content: ""; width: 24px; height: 24px; border: 1.5px solid #4b544e; border-radius: 50%; background: var(--c) }
+.inks label { min-height: 0 }
+.inks label:not(.own)::before { background: conic-gradient(#f33,#fd0,#3c3,#0cf,#36f,#f3c,#f33) }
+.inks :is([aria-pressed=true],.own)::before { border-color: white; box-shadow: 0 0 0 2.5px var(--green) }
+.inks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer }
+.inks label:focus-within { outline: 2px solid #0b573b; outline-offset: -3px; border-radius: 9px }
+#reset { min-height: 44px; margin-top: 10px; padding: 0 12px; border: 1px solid #b9c2b5; border-radius: 8px }
+
+/* Samples in the list and the key */
+.mark { flex: none; display: inline-block; width: 18px; height: 18px; font-style: normal; vertical-align: -4px }
+.mark.line { border: 2px solid #f1d8ff; outline: 1.5px solid #342847; outline-offset: 0; border-radius: 2px; background: #3428472e }
+.mark.name { width: 20px; border-radius: 4px; background: #fffc; box-shadow: 0 0 0 1px #0005; text-align: center; font: 700 12px/18px "Segoe UI",system-ui,sans-serif }
+.mark.flow { height: 4px; border-radius: 2px; background: #126998; box-shadow: 0 0 0 1.5px #cfeefb }
+.mark.pond { border: 2px solid #075989; border-radius: 9px 8px 10px 7px; background: #6cc6e85c }
+.mark.ramp { border-radius: 4px; box-shadow: 0 0 0 1px #0005; background: linear-gradient(135deg,#1f8a70,#8fd07a,#f4e58f,#ef9b4d,#c43d2b) }
+.mark.contour { height: 0; border-top: 3px solid var(--contour,#ffd28a); box-shadow: 0 0 0 1px #0009 }
+.mark.low { border: 1.5px solid #aa6200; border-radius: 9px 7px 9px 8px; background: #ffc943 }
+
+/* An upright phone */
+@media (max-width: 780px) and (min-height: 501px) {
+  :root { --in: 14px }
+  #bar { width: 232px }
+  #tools { top: calc(var(--top) + 58px); justify-items: end }
+  .group { display: grid; background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005; overflow: hidden }
+  #tools .group button { border-radius: 0; box-shadow: none }
+  #pick { order: -1 }
+  #pick button:not([hidden]) ~ button { box-shadow: inset 0 1px 0 #0003 }
+  #zoom { grid-template-columns: 44px 44px }
+  #tools #zoom button + button { box-shadow: inset 1px 0 0 #0003 }
+  #foot { font-size: 12px }
+  main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
+  #open { padding: 0 15px 0 12px; font-size: 14px }
+  #message { left: var(--left); right: calc(var(--right) + 56px); top: calc(var(--top) + 58px); margin: 0 }
+  aside { left: var(--left); right: var(--right); width: auto; top: auto; bottom: var(--bottom); max-height: min(56%,460px); font-size: 15px }
+  #layers { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; height: min(48%,430px); max-height: none; padding-bottom: env(safe-area-inset-bottom); border-radius: 16px 16px 0 0; font-size: 15.5px }
+  #layers h2 { font-size: 16px }
+  .list { padding-inline: 18px }
+  .head { padding-left: 18px }
+  /* The sheet has the foot of the map while it is open, and so has a panel. */
+  main:has(#layers:not([hidden])) :is(#open,#zoom) { display: none }
+  main:has(#layers:not([hidden])) #foot { bottom: calc(min(48%,430px) + 10px); max-width: calc(100% - var(--left) - var(--right)) }
+  main:has(aside:not([hidden])) :is(#foot,#open,#zoom) { visibility: hidden }
+}
+/* While a slider moves, only its own row covers the map. */
+@media (max-width: 780px), (max-height: 500px) {
+  #layers.sliding { background: none; box-shadow: none }
+  .sliding :is(.head,h3,.row,#reset) { visibility: hidden }
+  .sliding .live { visibility: visible; margin-inline: -8px; padding-inline: 8px; border-color: transparent; border-radius: 10px; background: white; box-shadow: 0 2px 10px #0006 }
+}
+/* A phone on its side */
 @media (max-height: 500px) {
-  #layers { flex-wrap: nowrap; overflow-x: auto }
-  #tools { grid-template-columns: repeat(2, 1fr); gap: 2px; top: 5px; right: 5px }
-  aside { width: min(360px,100% - 120px) }
-  footer, header, #layers { padding-block: 2px }
+  :root { --in: 10px }
+  #bar { width: 270px }
+  #tools { grid-template-columns: repeat(6,44px); justify-content: end; gap: 5px }
+  #north { grid-column: 6 }
+  #message { left: var(--left); right: auto; top: calc(var(--top) + 56px); margin: 0; max-width: 46% }
+  aside { top: calc(var(--top) + 54px); max-height: calc(100% - var(--top) - var(--bottom) - 54px); width: min(340px,48%) }
+  #layers { top: 0; right: 0; bottom: 0; width: clamp(300px,50%,350px); max-width: 100%; max-height: none; padding-right: env(safe-area-inset-right); border-radius: 16px 0 0 16px }
+  main:has(#layers:not([hidden])) :is(#tools,#open) { display: none }
+}
+/* Two rows of tools where one would reach the bar. */
+@media (max-height: 500px) and (max-width: 680px) {
+  #tools { grid-template-columns: repeat(3,44px) }
+  #north { grid-column: 3 }
+}
+@media (max-height: 500px) and (max-width: 460px) {
+  #bar { width: 220px }
+  #tools { grid-template-columns: 44px }
+  #north { grid-column: 1 }
+}
+@media (max-height: 430px) and (max-width: 460px) {
+  #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 103px) }
+  #bar button { font-size: 11px }
+  #tools { grid-template-columns: 44px 44px }
+}
+@media (max-width: 359px) {
+  #bar { width: 200px }
+  #bar button { font-size: 11px }
+  #open { font-size: 13px; padding: 0 12px 0 10px }
+  main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 140px) }
 }
 @media print {
-  main { padding: 0; height: auto; display: block; break-inside: avoid }
-  header, #layers, #tools, #aim, aside, #scale { display: none !important }
-  #frame { print-color-adjust: exact; background: none }
-  canvas { width: auto; height: auto; max-width: 100%; max-height: 80vh; margin-inline: auto; object-fit: contain }
+  :root { background: white }
+  main { position: static; overflow: visible; break-inside: avoid }
+  h1, #lack, #bar, #tools, #aim, #layers, #message, #open, #foot, aside { display: none !important }
+  canvas { width: auto; height: auto; max-width: 100%; max-height: 80vh; margin-inline: auto; object-fit: contain; background: none; print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  footer { position: static; width: auto; height: auto; clip-path: none; white-space: normal; padding: 8px 16px; font-size: 13px }
 }
