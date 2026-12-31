@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nameLayer, places } from '../viewer/names.mjs';
+import { nameLayer, places, textSize } from '../viewer/names.mjs';
 import { measure, toMap } from '../viewer/tools.mjs';
 import { parseResponse, toScreen } from '../viewer/shared-map.mjs';
 
@@ -35,6 +35,35 @@ test('a name stands inside its own outline, also in a bent one, and never on ano
   const taken = [[0,0,400,90],[0,0,90,400]];
   assert.deepEqual(draw(nameLayer([bent,other],names),view,taken).shown.map(s => s.name), ['Second Owner']);
   assert.equal(taken.length, 3);
+});
+
+test('no side of an outline crosses a label, not even a narrow notch', () => {
+  // All corners of a label over the notch lie inside.
+  const notched = [[0,0],[40,0],[40,14],[48,14],[48,0],[140,0],[140,44],[0,44]];
+  const layer = nameLayer([notched],[{ ring: 0, name: 'FictionalParcelOwner' }]);
+  assert.deepEqual(draw(layer).shown, []);
+  const near = { ...view, scale: 4 }, { g, shown } = draw(layer,near);
+  assert.equal(shown.length, 1);
+  const [l, , r, b] = g.boxes[0].map(v => v/4), top = g.boxes[0][1]/4;
+  assert(l >= 0 && r <= 140 && b <= 44 && (top >= 14 || r <= 40 || l >= 48), String([l,top,r,b]));
+  // The same for the edge of the area.
+  assert.deepEqual(draw(nameLayer([square(0,0,140,44)],[{ ring: 0, name: 'FictionalParcelOwner' }],notched)).shown, []);
+});
+
+test('names grow slowly with the zoom, shrink to fit a small lot and follow the visitor’s size', () => {
+  const far = textSize(.12), middle = textSize(.5), close = textSize(24);
+  assert(far >= 9 && far < middle && middle < close && close < 16, String([far,middle,close]));
+  assert.equal(textSize(24,2), close*2);
+  const lot = nameLayer([square(20,20,30)],[{ ring: 0, name: 'Example Owner' }]);
+  const sizes = [.8,1.8,2.2,8].map(scale => draw(lot,{ ...view, scale }).shown[0]?.size);
+  assert.equal(sizes[0], undefined);
+  assert(sizes[1] < textSize(1.8) && sizes[1] >= 8.5, String(sizes));
+  assert.equal(sizes[3], textSize(8));
+  // A larger size needs more room.
+  const wide = draw(lot,{ ...view, scale: 8 }).g.boxes[0], g = sheet();
+  const [{ size }] = lot(g,{ ...view, scale: 8 },1000,800,[0,0,125,100],[],1.5);
+  assert.equal(size, textSize(8,1.5));
+  assert(g.boxes[0][2]-g.boxes[0][0] > wide[2]-wide[0]);
 });
 
 test('two owners of one outline share its label, and an outline without a name stays empty', () => {
@@ -86,7 +115,8 @@ test('photo pieces need an area, rising sharpness and a plain name', () => {
   const good = { name: 'field-2026', area: [0,0,100,100], levels: [{ size: 50, from: 1, missing: ['0_1'] },{ size: 10, from: 4 }] };
   parseResponse('map.json',data(good));
   parseResponse('map.json',data({ ...good, matrix: [.5,0,0,.5,9,9] }));
-  for (const wrong of [{ name: '../field' },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
+  parseResponse('map.json',data({ ...good, under: true }));
+  for (const wrong of [{ name: '../field' },{ under: 'yes' },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
     { levels: [{ size: 50, from: 4 },{ size: 10, from: 4 }] },{ levels: [{ size: 50, from: 1, missing: ['a'] }] },{ levels: [{ size: .01, from: 1 }] }]) {
     assert.throws(() => parseResponse('map.json',data({ ...good, ...wrong })), JSON.stringify(wrong));
   }

@@ -26,15 +26,16 @@ const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','rende
   .map(name => [name,readFileSync(join(__dirname,'..','viewer',name))]));
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 
-// Wait for a view.  The page names only a tract, the label for screen readers every view.
-const tracts = new Set(['Tract 1','Tract 2']);
-function inView(page, title) {
+// Wait for a view.  The label for screen readers names every view, the foot of the map
+// only a tract.  Each call says what must stand there, and '' means nothing.
+function inView(page, title, foot) {
+  assert.equal(typeof foot, 'string');
   return page.waitForFunction(([title, name]) => {
     const label = document.querySelector('#selection');
     return !document.querySelector('main').hidden && label.textContent === name && label.hidden === !name &&
       document.querySelector('canvas').getAttribute('aria-label').startsWith(title + ' map.') &&
       document.title === (name || 'Property Map') + ' · TreeTracts';
-  }, [title === 'Show All' ? 'Property' : title, tracts.has(title) ? title : '']);
+  }, [title === 'Show All' ? 'Property' : title, foot]);
 }
 
 // The switches are in a panel of their own.
@@ -72,7 +73,7 @@ test('only an explicit local selection can show a protected report', async t => 
   });
   const click = name => page.getByRole('button',{name, exact:true}).click();
   async function ready(title) {
-    await inView(page,title);
+    await inView(page,title,'');
     assert.equal(await page.locator('#open').isVisible(), title === 'Meadow');
     assert.equal(await page.locator('#report div').textContent(),'');
   }
@@ -279,7 +280,7 @@ test('a kept page retries a rejected map only after a fresh access grant', async
   assert.equal(await page.locator('main').isVisible(), false);
   assert.equal(maps, 1);
   await restore();
-  await inView(page,'Meadow');
+  await inView(page,'Meadow','');
   assert.deepEqual(requests, ['/map/access', '/map/map.json', '/map/access', '/map/access', '/map/map.json']);
 });
 
@@ -348,7 +349,7 @@ test('a map is in use before its pictures arrive, keeps their order and says whe
   // The one that comes late still goes below.
   held['under.webp']();
   await seen(green,red);
-  await inView(page,'Meadow');
+  await inView(page,'Meadow','');
 
   const back = async () => {
     await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
@@ -407,31 +408,31 @@ test('a public map with a missing picture comes back without asking for anything
     if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
     return route.fulfill({ contentType: 'text/html', body: html });
   });
-  async function shows(title, caption) {
-    await inView(page,title);
+  async function shows(title, foot, caption) {
+    await inView(page,title,foot);
     await photoLine(page,caption);
   }
   await page.goto('https://map.invalid/West');
-  await shows('Tract 1','A picture is missing');
+  await shows('Tract 1','Tract 1','A picture is missing');
   await page.evaluate(() => { history.pushState(null,'','/Creek'); dispatchEvent(new PopStateEvent('popstate')); });
-  await shows('Creek','A picture is missing');
+  await shows('Creek','','A picture is missing');
   asked.length = 0;
   asked.push('/map/map.json');
   await page.goBack();
-  await shows('Tract 1','A picture is missing');
+  await shows('Tract 1','Tract 1','A picture is missing');
   assert.deepEqual(asked,['/map/map.json','/map/gone.webp']);
   // The browser kept the page while another one was open.
   await Promise.all([page.waitForRequest('**/map/gone.webp'),page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   })]);
-  await shows('Tract 1','A picture is missing');
+  await shows('Tract 1','Tract 1','A picture is missing');
   missing = false;
   await page.goForward();
-  await shows('Creek','Aerial example');
+  await shows('Creek','','Aerial example');
   assert.deepEqual(asked.slice(2),['/map/gone.webp','/map/gone.webp']);
   await page.goBack();
-  await shows('Tract 1','Aerial example');
+  await shows('Tract 1','Tract 1','Aerial example');
   assert.equal(asked.length,4);
   assert.deepEqual(errors,[]);
 });
@@ -813,8 +814,8 @@ test('public entrances fit a tract and navigate to the protected report only on 
     return route.fulfill({ contentType: 'text/html', body: html.replace('<html ', '<html ' + forwarding) });
   });
   const click = name => page.getByRole('button', { name, exact: true }).click();
-  async function selected(title, reportVisible) {
-    await inView(page,title);
+  async function selected(title, foot, reportVisible) {
+    await inView(page,title,foot);
     assert.equal(await page.locator('#open').isVisible(), reportVisible);
   }
   const canvas = page.locator('canvas');
@@ -835,7 +836,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   // Show All returns to that from anywhere, without another step for Back.
   for (const [path, title, first] of [['/','Show All',['Meadow','Creek','Hill']],['/cReEks','Creek',['Creek']],['/HILL/','Hill',['Meadow','Hill']]]) {
     await page.goto(origin + path);
-    await selected(title, false);
+    await selected(title, '', false);
     assert.deepEqual((await page.locator('#bar button').allTextContents()).map(text => text.trim()), ['Show All','Map Key','Photo Only']);
     assert.deepEqual(await visible(), first);
     const start = await bitmap(), steps = await page.evaluate(() => history.length);
@@ -844,7 +845,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
     await canvas.press('ArrowRight');
     assert.notEqual(await bitmap(), start);
     await click('Show All');
-    await selected(title, false);
+    await selected(title, '', false);
     assert.equal(await bitmap(), start);
     assert.equal(page.url(), origin + path);
     assert.equal(await page.evaluate(() => history.length), steps);
@@ -860,10 +861,10 @@ test('public entrances fit a tract and navigate to the protected report only on 
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return !new Uint32Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer).some(pixel => pixel);
   });
-  for (const [path, title, first] of [['/','Show All',['Meadow','Creek','Hill']],['/Orchard','Meadow',['Meadow','Hill']],
-    ['/West','Tract 2',['Meadow']],['/Creek','Creek',['Creek']],['/Hill','Hill',['Meadow','Hill']]]) {
+  for (const [path, title, foot, report, first] of [['/','Show All','',false,['Meadow','Creek','Hill']],['/Orchard','Meadow','',true,['Meadow','Hill']],
+    ['/West','Tract 2','Tract 2',true,['Meadow']],['/Creek','Creek','',false,['Creek']],['/Hill','Hill','',false,['Meadow','Hill']]]) {
     await page.goto(origin + path);
-    await selected(title, title === 'Meadow' || title === 'Tract 2');
+    await selected(title, foot, report);
     await onlyLines();
     assert.equal(await parcels.isChecked(), true);
     assert.equal(await page.locator('#caption').textContent(), 'Aerial example · ExampleCAD 2026, not a survey');
@@ -876,18 +877,18 @@ test('public entrances fit a tract and navigate to the protected report only on 
     assert.equal(await empty(), true, path);
     // Coming back by the same link leaves the check marks alone.
     await page.evaluate(() => dispatchEvent(new PopStateEvent('popstate')));
-    await selected(title, title === 'Meadow' || title === 'Tract 2');
+    await selected(title, foot, report);
     await layerPanel(page);
     await parcels.check();
     assert.equal(await bitmap(), lines, path);
   }
   await page.goto(origin + '/orchard');
-  await selected('Meadow', true);
+  await selected('Meadow', '', true);
   const wholeMeadow = await bitmap();
   assert.equal(await page.locator('#scale').textContent(), '200 ft');
 
   await page.goto(origin + '/wEsT/?photo=Old%2FKey#Tab3');
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   // The tract fills the map, and a printout as well.
   assert.equal(await page.locator('#scale').textContent(), '20 ft');
   const printed = () => canvas.evaluate(c => {
@@ -917,7 +918,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   const link = page.url(), steps = await page.evaluate(() => history.length);
   await canvas.press('ArrowRight');
   await click('Show All');
-  await selected('Meadow', true);
+  await selected('Meadow', '', true);
   assert.equal(await bitmap(), wholeMeadow);
   await canvas.press('ArrowRight');
   await page.locator('#fit').click();
@@ -925,7 +926,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.equal(page.url(), link);
   assert.equal(await page.evaluate(() => history.length), steps);
   await page.reload();
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   assert.equal(await bitmap(), fitted);
   assert.equal(page.url(), link);
   assert.deepEqual(privileged, []);
@@ -937,12 +938,12 @@ test('public entrances fit a tract and navigate to the protected report only on 
   data.parcels.rings.push([[4000,0],[4100,0],[4100,90]]);
   data.parcels.area = [[-200,-10],[2200,-10],[2200,130],[-200,130]];
   await page.goto(origin + '/West');
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   for (let i = 0; i < 12; i++) await page.locator('#minus').click();
   assert.equal(await page.locator('#scale').textContent(), '500 ft');
   delete data.parcels.area;
   await page.goto(origin + '/West');
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   for (let i = 0; i < 12; i++) await page.locator('#minus').click();
   assert.equal(await page.locator('#scale').textContent(), '0.2 mi');
 
@@ -957,7 +958,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
 
   delete data.parcels;
   await page.goto(origin + '/West');
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   await click('Map Key');
   for (const part of ['#parcels','#parcel-note']) assert.equal(await page.locator(part).isVisible(), false);
   // Outlines that no checkbox controls are always there.
@@ -965,7 +966,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.deepEqual(await visible(), ['Meadow']);
   assert.equal(await page.locator('#caption').textContent(), 'Aerial example');
   await page.reload();
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   const without = await bitmap();
   await page.goto(origin + '/unknown');
   await page.getByText(/Map unavailable/).waitFor();
@@ -974,7 +975,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   // A property's own field cannot take the place of its name in the list.
   data.properties.meadow.id = 'creek';
   await page.goto(origin + '/West');
-  await selected('Tract 2', true);
+  await selected('Tract 2', 'Tract 2', true);
   assert.equal(await bitmap(), without);
 
   // The browser keeps the first of two equal attributes.
@@ -1118,13 +1119,13 @@ test('a slider fades its layer over the photo, only repaints, and stays in the b
 });
 
 test('names of owners stay apart as painted, go with their switch and carry their source into print', async t => {
-  const names = ['Ash Example & Birch Example-Longname', 'Cedar Example', 'Cedar Example', 'Elm Example Holdings Of Meadow Road', 'Fir Example', 'Gum Example'];
+  const names = ['Ash Example & Birch Example-Sample', 'Cedar Example', 'Cedar Example', 'Elm Example Holdings Of Meadow Road', 'Fir Example', 'Gum Example'];
   const parcels = {
     label: 'Example parcels', caption: 'Example lines, not a survey', source: 'Fictional lines.',
     rings: [[5,5],[205,5],[5,137],[205,137],[5,270]].map(([x,y]) => [[x,y],[x+190,y],[x+190,y+125],[x,y+125]]),
     owners: { caption: 'Example names of July 2031', source: 'Fictional names of July 2031.', names: names.map((name, i) => ({ ring: Math.min(i,4), name })) },
   };
-  const contours = [[340,[[20,60],[380,60]]],[350,[[20,200],[380,200]]]];
+  const contours = [[340,[[20,20],[380,20]]],[350,[[20,152],[380,152]]]];
   const page = await fixturePage(t, { width: 390, height: 844 }, (route, pathname) => pathname === '/map/access' ? route.fulfill({ status: 204 }) :
     route.fulfill({ json: { ...layered, features: [], properties: { meadow: { ...layered.properties.meadow, contours } }, parcels } }));
   await photoLine(page,'Aerial example');
@@ -1150,7 +1151,7 @@ test('names of owners stay apart as painted, go with their switch and carry thei
   const lines = await seen(), heights = (await painted()).filter(({ text }) => /^\d+$/.test(text));
   assert(heights.length, 'no contour height to keep clear of');
   const words = lines.map(({ text }) => text).join(' ');
-  for (const word of ['Longname','Cedar Example','Holdings','Fir Example','Gum Example']) assert(words.includes(word), word + ' of ' + words);
+  for (const word of ['Example-Sample','Cedar Example','Holdings','Fir Example','Gum Example']) assert(words.includes(word), word + ' of ' + words);
   const apart = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
   const controls = await page.evaluate(() => ['#bar','#zoom','#pick','#foot','#open'].map(s => document.querySelector(s).getBoundingClientRect()).filter(r => r.width).map(r => [r.left,r.top,r.right,r.bottom]));
   lines.forEach(({ text, box }, i) => {
@@ -1171,6 +1172,16 @@ test('names of owners stay apart as painted, go with their switch and carry thei
   assert.doesNotMatch(await caption(), /Example names/);
   await slide(page,'names',0);
   assert.equal((await seen()).length, lines.length);
+  // The size has a slider of its own and stays in the browser with the others.
+  await layerPanel(page);
+  const letters = page.getByRole('slider', { name: 'size of owner names' });
+  const height = async () => Math.max(...(await seen()).map(({ box }) => box[3]-box[1])), usual = await height();
+  await letters.fill('60');
+  const small = await height();
+  assert(small < usual*.75, `${small} of ${usual}`);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('property-map-layers')).size), 60);
+  await page.getByRole('button', { name: 'reset size of owner names, now 60%' }).click();
+  assert.equal(await height(), usual);
   await page.getByRole('button', { name: 'Map Key', exact: true }).click();
   assert.match(await page.locator('#name-note').textContent(), /Fictional names of July 2031\./);
   await page.keyboard.press('Escape');
@@ -1190,6 +1201,63 @@ test('names of owners stay apart as painted, go with their switch and carry thei
   assert.deepEqual(await seen(), []);
   assert.doesNotMatch(await caption(), /Example names/);
   assert.equal(await page.locator('#name-note').evaluate(note => note.hidden), true);
+});
+
+test('with covered ground no zoom, drag, turn or resize shows anything beside it', async t => {
+  const covered = [-600,-900,1600,2200], errors = [];
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 780 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  page.on('pageerror', e => errors.push(e.message));
+  const color = fill => ({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${fill}"/></svg>` });
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
+    if (origin !== 'https://map.invalid') return route.abort();
+    if (pathname === '/map/access') return route.fulfill({ status: 204 });
+    // The surroundings are pieces below the picture of the property.
+    if (key === 'map.json') return route.fulfill({ json: { ...layered, features: [], covered, rasters: [['base.webp',[0,0,400,400]]],
+      tiles: [{ name: 'around-1', area: covered, under: true, levels: [{ size: 1100, from: .001 }] }] } });
+    if (key === 'base.webp') return route.fulfill(color('#00f'));
+    if (key.startsWith('tiles/around-1/0/')) return route.fulfill(color('#0f0'));
+    if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+    return route.fulfill({ contentType: 'text/html', body: assets.get('index.html') });
+  });
+  await page.goto('https://map.invalid/meadow');
+  await photoLine(page,'Aerial example');
+  // Every part of the screen has a picture.  Corners and edges say enough.
+  const filled = async what => {
+    await photoLine(page,'Aerial example');
+    const bare = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const c = document.querySelector('canvas'), g = c.getContext('2d'), w = c.width-1, h = c.height-1, bad = [];
+      for (const [x, y] of [[0,0],[w,0],[w,h],[0,h],[w>>1,0],[w,h>>1],[w>>1,h],[0,h>>1]]) if (g.getImageData(x,y,1,1).data[3] < 250) bad.push([x,y]);
+      resolve(bad);
+    }))));
+    assert.deepEqual(bare, [], what);
+  };
+  await filled('first view');
+  const middle = await page.evaluate(() => { const c = document.querySelector('canvas'); return [...c.getContext('2d').getImageData(c.width>>1,c.height>>1,1,1).data]; });
+  assert.deepEqual(middle, [0,0,255,255]);
+  for (let i = 0; i < 12; i++) await page.locator('#minus').click();
+  await filled('zoomed out');
+  const canvas = page.locator('canvas');
+  await canvas.focus();
+  for (const [key, times] of [['ArrowLeft',60],['ArrowUp',60],['ArrowRight',90],['ArrowDown',90]]) {
+    for (let i = 0; i < times; i++) await page.keyboard.press(key);
+    await filled(key);
+  }
+  await canvas.evaluate(element => {
+    const send = (type, id, x, y) => element.dispatchEvent(new PointerEvent(type,{ pointerId: id, clientX: x, clientY: y, button: 0, bubbles: true, pointerType: 'touch' }));
+    element.setPointerCapture = () => {};
+    send('pointerdown',21,100,400); send('pointerdown',22,300,400);
+    send('pointermove',22,240,540); send('pointermove',21,160,260);
+    send('pointerup',21,160,260); send('pointerup',22,240,540);
+  });
+  await filled('turned');
+  assert.equal(await page.locator('#north').isVisible(), true);
+  await page.setViewportSize({ width: 780, height: 390 });
+  await filled('on its side');
+  assert.deepEqual(errors, []);
 });
 
 test('only photo pieces on the screen are loaded, sharper ones closer up, and a missing one is said', async t => {
@@ -1273,7 +1341,7 @@ test('the ruler and the location stay on the page', async t => {
     return route.fulfill({ contentType: 'text/html', body: assets.get('index.html') });
   });
   await page.goto('https://map.invalid/meadow');
-  await inView(page,'Meadow');
+  await inView(page,'Meadow','');
   const message = page.locator('#message p');
   await page.getByRole('button', { name: 'Measure', exact: true }).click();
   await page.getByText('Tap the map to measure.').waitFor();
@@ -1313,7 +1381,7 @@ test('the ruler and the location stay on the page', async t => {
   // Without the map's place on earth there is no such button.
   delete data.latlon;
   await page.reload();
-  await inView(page,'Meadow');
+  await inView(page,'Meadow','');
   assert.equal(await locate.count(), 0);
 });
 

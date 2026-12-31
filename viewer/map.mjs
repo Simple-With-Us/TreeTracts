@@ -1,5 +1,5 @@
 import {
-  fitView, keepNear, moveView, mapSelection, resolveEntrance, resolveView, parseResponse, toGround,
+  fitView, keepNear, keepOn, leastScale, moveView, mapSelection, resolveEntrance, resolveView, parseResponse, toGround,
 } from './shared-map.mjs';
 import { renderer } from './render.mjs';
 import { layerList } from './layers.mjs';
@@ -131,6 +131,14 @@ function fitted(area) {
   if (!tract()) return fitView(outlines,selection.target,area);
   return fitView(new Map([[place.property,[outlines.get(place.property)[place.ring]]]]),place.property,area);
 }
+// With covered ground the screen never shows anything beside it.  Without, the center
+// stays on the map.
+function kept(next, size) {
+  return model.covered ? keepOn(next,size,model.covered) : keepNear(next,size,bounds);
+}
+function least(angle) {
+  return model.covered ? leastScale(viewport(),angle,model.covered) : minimum;
+}
 // Keep a moved map anchored under the center, even when only a caption wraps.
 // The initial selection and an explicit Fit still use the full available area.
 function resize() {
@@ -148,6 +156,7 @@ function resize() {
       oy: view.oy + (size.height - viewSize.height)/2,
     };
   }
+  if (model.covered) view = kept(view,size);
   viewSize = size;
   redraw();
 }
@@ -155,7 +164,7 @@ function resize() {
 // a wide screen only at the right.  Everything under them is still map.
 function room({ width, height }) {
   const from = canvas.getBoundingClientRect();
-  const edge = (selector, side, otherwise) => $(selector).offsetParent ? $(selector).getBoundingClientRect()[side] - from[side === 'left' ? 'left' : 'top'] : otherwise;
+  const edge = (selector, side, otherwise) => $(selector).offsetParent ? $(selector).getBoundingClientRect()[side] - from[['left','right'].includes(side) ? 'left' : 'top'] : otherwise;
   const right = Math.max(1,edge('#tools','left',width));
   if (!phone.matches) return { width: right, height };
   const top = edge('#bar','bottom',0), bottom = Math.min(edge('#foot','top',height),$('#layers').hidden ? height : edge('#layers','top',height));
@@ -264,6 +273,7 @@ async function prepare() {
     // Zooming out reaches the last neighbor.  No property has an empty name.
     extent = new Map([...shapes,['',area ? [area] : rings]]);
   }
+  $('#old-ponds').hidden = !data.features.some(({ kind }) => kind === 'historical');
   const xs = [...extent.values()].flat(2).map(p => p[0]), ys = [...extent.values()].flat(2).map(p => p[1]);
   bounds = [xs,ys].map(v => v.reduce((a,b) => Math.min(a,b))).concat([xs,ys].map(v => v.reduce((a,b) => Math.max(a,b))));
   extras = tools({
@@ -272,7 +282,7 @@ async function prepare() {
     show(point) {
       autoFit = false;
       const scale = Math.max(view.scale,2), [x, y] = center(), at = toGround(view,[x,y]);
-      view = moveView(view,[x,y],[x,y],minimum,{ factor: scale/view.scale });
+      view = moveView(view,[x,y],[x,y],least(view.angle),{ factor: scale/view.scale });
       move([(point[0]-at[0])*Math.cos(view.angle)*scale - (point[1]-at[1])*Math.sin(view.angle)*scale,
         (point[0]-at[0])*Math.sin(view.angle)*scale + (point[1]-at[1])*Math.cos(view.angle)*scale],[0,0]);
     },
@@ -367,7 +377,9 @@ function center() { return [canvas.clientWidth/2, canvas.clientHeight/2]; }
 function move(from, to, factor = 1, turn = 0) {
   if (!view || printing) return;
   autoFit = false;
-  view = keepNear(moveView(view,from,to,Math.min(minimum,view.scale),{factor,turn}),viewport(),bounds);
+  // A fitted view may start below the limit, and turning may raise it.
+  const limit = model.covered ? least(view.angle+turn) : Math.min(minimum,view.scale);
+  view = kept(moveView(view,from,to,limit,{factor,turn}),viewport());
   schedule();
 }
 function zoom(factor, point = center()) { move(point,point,factor); }
@@ -453,7 +465,8 @@ window.addEventListener('beforeprint', () => {
   const size = viewport();
   if (!size.width || !size.height) return;
   printing = true;
-  paint(fitted(size), layers(), size.width, size.height, tract());
+  const sheet = fitted(size);
+  paint(model.covered ? kept(sheet,size) : sheet, layers(), size.width, size.height, tract());
 });
 function restoreScreen() {
   if (!printing) return;

@@ -43,7 +43,7 @@ function validRaster(row) {
 const tileName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function validTiles(set) {
   return record(set) && text(set.name) && tileName.test(set.name) && numbers(set.area, 4) && set.area[2] > 0 && set.area[3] > 0 &&
-    (set.matrix === undefined || (numbers(set.matrix, 6) && set.matrix[0]*set.matrix[3] !== set.matrix[1]*set.matrix[2])) &&
+    (set.under === undefined || typeof set.under === 'boolean') && (set.matrix === undefined || (numbers(set.matrix, 6) && set.matrix[0]*set.matrix[3] !== set.matrix[1]*set.matrix[2])) &&
     Array.isArray(set.levels) && set.levels.length > 0 && set.levels.every((level, i) =>
       record(level) && Number.isFinite(level.size) && level.size > 0 && Number.isFinite(level.from) && level.from > 0 &&
       (!i || level.from > set.levels[i-1].from) && set.area[2]*set.area[3]/level.size**2 < 20000 &&
@@ -93,7 +93,11 @@ export function parseResponse(name, body) {
       Number.isSafeInteger(e.ring) && e.ring >= 0 && e.ring < properties[e.property].rings.length && text(e.title);
   });
   requireShape(paths.size === entrances.length);
-  const { parcels, latlon, terrainRange = [315,395] } = body;
+  const { parcels, latlon, covered, terrainRange = [315,395] } = body;
+  // Ground with a picture everywhere, as x, y, width and height.  Every property is on it.
+  requireShape(covered == null || (numbers(covered, 4) && covered[2] > 0 && covered[3] > 0 &&
+    Object.values(properties).every(({ rings }) => rings.flat().every(([x, y]) =>
+      x >= covered[0] && y >= covered[1] && x <= covered[0]+covered[2] && y <= covered[1]+covered[3]))));
   // The heights in feet where the colors of the terrain begin and end.
   requireShape(numbers(terrainRange, 2) && terrainRange[0] < terrainRange[1]);
   requireShape(latlon == null || (numbers(latlon, 6) && latlon[1]*latlon[5] !== latlon[2]*latlon[4]));
@@ -201,6 +205,24 @@ export function keepNear(view, { width, height }, [left, top, right, bottom]) {
   const [x, y] = toGround(view, [width/2, height/2]);
   const [dx, dy] = rotate([x - Math.min(right, Math.max(left, x)), y - Math.min(bottom, Math.max(top, y))], view.angle);
   return dx || dy ? { ...view, ox: view.ox + dx*view.scale, oy: view.oy + dy*view.scale } : view;
+}
+
+// The scale at which the screen, turned or not, just fits on the covered ground.
+export function leastScale({ width, height }, angle, [, , w, h]) {
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  return Math.min(24, Math.max((width*c + height*s)/w, (width*s + height*c)/h));
+}
+// No part of the screen leaves the covered ground.  A view from too far comes closer first.
+export function keepOn(view, viewport, covered) {
+  const { width, height } = viewport, { angle } = view, middle = [width/2, height/2];
+  const scale = Math.max(view.scale, leastScale(viewport, angle, covered));
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  const reach = [(width*c + height*s)/2/scale, (width*s + height*c)/2/scale];
+  const [x, y] = rotate(toGround(view, middle).map((v, i) => {
+    const low = covered[i] + reach[i], high = covered[i] + covered[i+2] - reach[i];
+    return low < high ? Math.min(high, Math.max(low, v)) : (low + high)/2;
+  }), angle);
+  return { angle, scale, ox: middle[0] - x*scale, oy: middle[1] - y*scale };
 }
 
 // Keep report data out of the initial map.  Wire openReport only to the explicit

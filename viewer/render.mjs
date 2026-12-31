@@ -249,8 +249,8 @@ function pictures(rasters, heights, changed) {
   };
 }
 
-// layers says how solid each layer is, from 0 for hidden to 1, and the ink of the
-// contour lines.  The returned function has two more.  load asks for every picture
+// layers says how solid each layer is, from 0 for hidden to 1, the ink of the
+// contour lines and the size of the names.  The returned function has two more.  load asks for every picture
 // of a visible layer that is neither there nor on its way, and for pieces that
 // failed.  status is 'missing' or 'loading' while such a picture is, and undefined
 // when all are there.
@@ -331,6 +331,7 @@ export function renderer(canvas, data, changed = () => {}) {
     g.translate(view.ox,view.oy); g.rotate(view.angle); g.scale(s,s);
     // The photo is the ground of everything, and terrain lies on it.
     const photo = images.filter(image => image.layer === 'photo'), terrain = images.filter(image => image.layer === 'relief');
+    if (layers.photo) tiles.draw(g,ground,sharpness,true);
     for (const { draw } of layers.photo ? photo : []) draw?.(g);
     if (layers.photo) tiles.draw(g,ground,sharpness);
     layer(layers.relief,g => { for (const { draw } of terrain) draw?.(g); });
@@ -454,7 +455,7 @@ export function renderer(canvas, data, changed = () => {}) {
       g.lineWidth = 2*thick; g.stroke(p);
     }
     paint.names = [];
-    layer(layers.names,g => { paint.names = names(g,view,width,height,ground,taken); });
+    layer(layers.names,g => { paint.names = names(g,view,width,height,ground,taken,layers.size); });
     return point => [
       ...ponds.hit(point).map(id => data.ponds.find(o => o.id === id).note),
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),

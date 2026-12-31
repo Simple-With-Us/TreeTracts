@@ -96,6 +96,10 @@ small { font-size: 12.5px; color: #4b544e }
 .fade button { flex: none; width: 74px; height: 44px; background: none; text-align: right; font-size: 13.5px; color: #4b544e; font-variant-numeric: tabular-nums }
 .fade button:not(:disabled) { color: var(--green); text-decoration: underline; text-underline-offset: 3px }
 .fade button:disabled { cursor: default }
+.size b { flex: none; width: 14px; text-align: center; font-weight: 600; font-size: 11px }
+.size input + b { font-size: 18px }
+.size input::-webkit-slider-runnable-track { background-image: linear-gradient(90deg,#17694e,#17694e) }
+.size input::-moz-range-track { background: #17694e }
 .inks { display: flex; flex-wrap: wrap; margin: 0 0 6px -8px }
 .inks > * { position: relative; width: 44px; height: 44px; display: grid; place-items: center; background: none; cursor: pointer }
 .inks > *::before { content: ""; width: 24px; height: 24px; border: 1.5px solid #4b544e; border-radius: 50%; background: var(--c) }

@@ -1,8 +1,14 @@
-import { toGround, toScreen } from './shared-map.mjs';
+import { toScreen } from './shared-map.mjs';
 
 // Names of owners inside their outlines.  A name keeps its place on the ground
 // while the map moves, stays off other labels and waits when it has no room.
-const FONT = '600 11.5px "Segoe UI",system-ui,sans-serif', LINE = 14, WIDEST = 128;
+// Lengths are measured at the plain size and grow with the text.
+const PLAIN = 11.5, LINE = 14, WIDEST = 128, LEAST = 8.5;
+const font = size => '600 ' + size + 'px "Segoe UI",system-ui,sans-serif';
+
+// The text grows slowly with the zoom, so it stays readable far out and never gets
+// huge.  The visitor's own size comes on top.
+export const textSize = (scale, own = 1) => PLAIN*own*Math.min(1.35,Math.max(.8,(scale/.5)**.18));
 
 function inside(ring, x, y) {
   let odd = false;
@@ -69,11 +75,25 @@ function forms(g, list) {
   });
 }
 
+// Whether a line reaches into a box.
+function enters([ax, ay], [bx, by], [l, t, r, b]) {
+  let from = 0, to = 1;
+  for (const [start, step, low, high] of [[ax,bx-ax,l,r],[ay,by-ay,t,b]]) {
+    if (!step) { if (start <= low || start >= high) return false; continue; }
+    const near = (low-start)/step, far = (high-start)/step;
+    from = Math.max(from,Math.min(near,far)); to = Math.min(to,Math.max(near,far));
+  }
+  return from < to;
+}
+// A box is inside an outline if its middle is and no side of the outline reaches
+// into it, not even a narrow notch between its corners.
+const holds = (outline, box) => inside(outline,(box[0]+box[2])/2,(box[1]+box[3])/2) &&
+  outline.every((p, i) => !enters(outline.at(i-1),p,box));
+
 const touch = (a, b, gap = 4) => a[0] < b[2]+gap && a[2] > b[0]-gap && a[1] < b[3]+gap && a[3] > b[1]-gap;
 
 // A name also stays inside the area, where the lines are drawn.
 export function nameLayer(rings, names, area) {
-  const on = (ring, x, y) => inside(ring,x,y) && (!area || inside(area,x,y));
   const owners = new Map();
   for (const { ring, name } of names) owners.set(ring,[...owners.get(ring) ?? [],name]);
   const items = [...owners].map(([index, list]) => {
@@ -84,44 +104,55 @@ export function nameLayer(rings, names, area) {
 
   // ground is the part of the map on the screen, taken the rectangles of labels
   // that are there already.  Adds the rectangle of each name to them.
-  return (g, view, width, height, ground, taken) => {
+  return (g, view, width, height, ground, taken, own = 1) => {
     g.save();
-    g.font = FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    // A name that finds no room gets smaller before it waits.
+    const wish = textSize(view.scale,own), sizes = [1,.86,.74].map(k => k*wish).filter((size, i) => !i || size >= LEAST);
+    const onScreen = outline => outline.map(p => toScreen(view,p)), edge = area && onScreen(area);
     // A second set of places for a parcel larger than the screen, on a grid that
     // doubles with the zoom.
-    const grid = 2**Math.ceil(Math.log2(110/view.scale)), shown = [];
+    const grid = 2**Math.ceil(Math.log2(90/view.scale)), shown = [];
     for (const item of items) {
       const { ring, box } = item;
       if (box[0] > ground[2] || box[1] > ground[3] || box[2] < ground[0] || box[3] < ground[1]) continue;
       // Too small on the screen for any name.
-      if (Math.max(box[2]-box[0],box[3]-box[1])*view.scale < 44) continue;
-      item.forms ??= forms(g,item.list);
-      const fits = ({ rows, width: wide }, [px, py]) => {
-        const w = wide/2 + 5, h = rows.length*LINE/2 + 3, [x, y] = toScreen(view,[px,py]), b = [x-w,y-h,x+w,y+h];
+      if (Math.max(box[2]-box[0],box[3]-box[1])*view.scale < 30) continue;
+      if (!item.forms) { g.font = font(PLAIN); item.forms = forms(g,item.list); }
+      let outline;
+      // room is the distance to the nearest side, where it is known.
+      const fits = ({ rows, width: wide }, size, [px, py, room = Infinity]) => {
+        const k = size/PLAIN, w = wide*k/2 + 5, h = rows.length*LINE*k/2 + 3;
+        if (Math.min(w,h) > room*view.scale) return;
+        const [x, y] = toScreen(view,[px,py]), b = [x-w,y-h,x+w,y+h];
         if (b[0] < 6 || b[1] < 6 || b[2] > width-6 || b[3] > height-6 || taken.some(t => touch(b,t))) return;
         if (repeated(x,y)) return;
-        return [[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]],[x,b[1]],[x,b[3]]]
-          .every(corner => on(ring,...toGround(view,corner))) ? { x, y, b, rows } : undefined;
+        outline ??= onScreen(ring);
+        return holds(outline,b) && (!edge || holds(edge,b)) ? { x, y, b, rows, size } : undefined;
       };
       item.places ??= places(ring,area);
       // One name for neighboring parcels of the same owner is enough until there is more room.
       const repeated = (x, y) => shown.some(s => s.name === item.name && Math.hypot(s.x-x,s.y-y) < 170);
       if (item.places.length && repeated(...toScreen(view,item.places[0]))) continue;
       let spot;
-      for (const form of item.forms) for (const p of item.places) if ((spot ??= fits(form,p))) break;
-      if (!spot && (box[2]-box[0])*view.scale > width/2) {
-        for (let y = Math.ceil(ground[1]/grid)*grid; !spot && y < ground[3]; y += grid) {
-          for (let x = Math.ceil(ground[0]/grid)*grid; !spot && x < ground[2]; x += grid) spot = fits(item.forms[0],[x,y]);
-        }
+      for (const size of sizes) for (const form of item.forms) for (const p of item.places) if ((spot ??= fits(form,size,p))) break;
+      if (!spot && Math.max(box[2]-box[0],box[3]-box[1])*view.scale > Math.min(width,height)/2) {
+        const [l, t, r, b] = [0,1,2,3].map(i => Math[i < 2 ? 'max' : 'min'](ground[i],box[i])), free = [];
+        for (let y = Math.ceil(t/grid)*grid; y < b; y += grid) for (let x = Math.ceil(l/grid)*grid; x < r; x += grid) free.push([x,y]);
+        // Where it was before the map moved, or else near the middle of the screen.
+        const from = item.last?.[2] === grid ? item.last : [(ground[0]+ground[2])/2,(ground[1]+ground[3])/2];
+        free.sort((p,q) => Math.hypot(p[0]-from[0],p[1]-from[1]) - Math.hypot(q[0]-from[0],q[1]-from[1]));
+        for (const form of item.forms) for (const p of free) if ((spot ??= fits(form,wish,p))) { item.last = [...p,grid]; break; }
       }
       if (!spot) continue;
-      const { x, y, b, rows } = spot;
+      const { x, y, b, rows, size } = spot;
       taken.push(b);
-      shown.push({ name: item.name, x, y });
+      shown.push({ name: item.name, x, y, size });
       g.fillStyle = '#ffffffb8';
       g.beginPath(); g.roundRect(b[0],b[1],b[2]-b[0],b[3]-b[1],4); g.fill();
       g.fillStyle = '#15190f';
-      rows.forEach((row, i) => g.fillText(row,x,y + (i-(rows.length-1)/2)*LINE + .5));
+      g.font = font(size);
+      rows.forEach((row, i) => g.fillText(row,x,y + (i-(rows.length-1)/2)*LINE*size/PLAIN + .5));
     }
     g.restore();
     return shown;
