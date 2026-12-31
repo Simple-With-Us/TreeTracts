@@ -19,6 +19,10 @@ The host marks the HTML element of `index.html` and changes nothing else in the 
 
 `parcels` in `map.json` adds an optional layer of property lines with its own checkbox, off at first.  It has a `label` for the checkbox, a `source` for the map key and `rings`.  Give the date and say in the source that the lines are not a survey.  The lines are drawn below the outlines of the mapped properties, and zooming out ends where the last of them is in view.  Supply outlines only, without names of owners.
 
+## PIN Page
+
+`entry.html` is what a host answers with while the report is locked, at the address that was asked for.  It sends the PIN to `/_tt/unlock` in a Basic authorization header, never in the address.  The host answers `ok` and sets its own cookie, and the page reloads with its query and fragment.  A host may change the heading and the link back to the map.  Keep the note about how long the browser stays unlocked in step with the cookie.
+
 ## Protected Map
 
 Without `data-public-map`, `index.html` is a client for a protected host.  The host must authorize the document, modules, maps, images and report separately.  The client expects a fresh HTTP 204 at `/map/access`, JSON at `/map/map.json` and an explicitly requested JSON response at `/map/report` with a plain `text` field.  A login redirect or an HTML response fails closed.  Keep the existing publisher until real access, report parity, legacy links and rollback have all been verified.
@@ -33,7 +37,7 @@ Load `guard.js` as a plain script first in the head of every protected page, suc
 
 The guard covers a page until its first 204 and again when its tab goes to the background.  On return it asks for access and shows the same view only after a fresh 204.  A lock in one tab hides every other tab of the same origin at once, including a visible second window.  Those tabs open again only as a fresh page, even if the lock stalls on its way to the host.  A refusal reloads the same address, so the entry page keeps the query and fragment.  Without a connection or a working host the page stays hidden with a note, keeps its view in memory and asks again with growing pauses while it is visible.  If the browser blocks both local storage and broadcast channels, a visible window learns of a lock when it gets the focus.
 
-The script sets `data-map-guard="ready"` on the HTML element once its listeners are in place.  A host can keep a page covered until then, so a script that fails to load leaves nothing on screen.  A hidden page also carries `data-map-hidden`.  Style neither attribute to show a page.  Covering a page changes neither its layout nor the computed `visibility` of its parts, so a page can still arrange itself meanwhile.  The guard only hides what is already open.  The host must still refuse every request after a lock.
+The script sets `data-map-guard="ready"` on the HTML element once its listeners are in place.  A host can keep a page covered until then, for example with `html:not([data-map-guard=ready]) body { opacity: 0 !important }`, so a script that fails to load leaves nothing on screen.  A hidden page also carries `data-map-hidden`.  Style neither attribute to show a page.  Covering a page changes neither its layout nor the computed `visibility` of its parts, so a page can still arrange itself meanwhile.  The guard only hides what is already open.  The host must still refuse every request after a lock.
 
 Run `node --test tests/guard.browser.cjs` with Playwright 1.65 or later and its full Chromium available to Node.  The suite starts its own Chromium with a temporary profile, so that background tabs and side-by-side windows are real.  It uses made-up pages from a small server on this machine, and the browser can reach nothing else.  It does not cover a physical phone or a page restored by the browser’s own cache.
 

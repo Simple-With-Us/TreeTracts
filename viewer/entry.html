@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6ed"><link rel="icon" href="data:,"><title>Open Report · TreeTracts</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#163528;background:#f4f6ed;font:100%/1.5 system-ui,-apple-system,sans-serif;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:clamp(12px,4vw,36px)}
+main{width:min(100%,25rem);min-width:0;background:#fff;border:1px solid #d5dfd3;border-radius:22px;padding:clamp(18px,6vw,36px);box-shadow:0 12px 40px #1737280b}
+header{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.13rem}svg{color:#176247;width:36px;height:36px}h1{font-size:clamp(1.6rem,6vw,2rem);line-height:1.14;letter-spacing:-.03em;margin:1.15em 0 .45em}
+p{margin:.65em 0;color:#506657}label{font-weight:620;display:block;margin:1.2em 0 .4em}
+input,button{display:block;width:100%;border-radius:11px;min-height:52px;font:inherit;appearance:none}input{background:#f9fbf7;border:1.5px solid #819987;color:inherit;font-size:1.45rem;padding:8px 0 8px .5em;letter-spacing:.5em;text-align:center}button{background:#166448;color:#fff;border:0;font-weight:650;cursor:pointer;margin-top:1rem}button:active{background:#0b422e}button:disabled{opacity:.75}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #197458;outline-offset:3px}#error{color:#962c15;font-weight:560}#error:empty{display:none}footer{font-size:.875rem;line-height:1.4;margin-top:1rem;color:#506657}a{color:#165b43}
+@media(max-height:500px){body{place-items:start center;padding:8px}main{padding:16px}h1,label{margin-top:.55em}header,footer{display:none}}
+</style></head>
+<body><main><header><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 3 6 18h5L3 29h28l-8-11h5ZM17 29v8m-7 0h14M28 9l8 12h-4l6 9h-3"/></svg>TreeTracts</header>
+<h1 id="heading">Farm Report</h1><p>Enter the shared PIN to open the detailed report.</p>
+<form method="post" action="/_tt/unlock"><label for="pin">4-Digit PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" required maxlength="4" autocomplete="current-password" aria-describedby="error">
+<p id="error" role="alert"></p><button id="unlock" type="submit">Open Report</button></form>
+<footer>This browser will remember your access for 180 days.  <a href="/">Return to the map</a></footer><noscript>Turn on JavaScript to open the report.</noscript></main>
+<script>
+const pin=document.getElementById('pin'),error=document.getElementById('error'),button=document.getElementById('unlock');
+document.querySelector('form').addEventListener('submit',async event=>{
+ event.preventDefault();if(button.disabled)return;
+ button.disabled=true;button.textContent='Checking…';error.textContent='';
+ try {
+  const r=await fetch('/_tt/unlock',{cache:'no-store',credentials:'same-origin',redirect:'error',headers:{Authorization:'Basic '+btoa('map:'+pin.value)}});
+  pin.value='';
+  if(r.ok&&(await r.text()).trim()==='ok'){location.reload();return}
+  error.textContent=r.status===429?'Too many tries.\u00a0 Wait a moment and try again.':r.status===403||r.status===401?'That PIN didn’t match.\u00a0 Try again.':'The report is unavailable.\u00a0 Try again shortly.';
+ }catch{error.textContent='Check your connection and try again.'}
+ button.disabled=false;button.textContent='Open Report';pin.focus();
+});
+</script></body></html>

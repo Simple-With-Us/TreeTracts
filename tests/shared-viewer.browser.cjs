@@ -544,3 +544,41 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.deepEqual(privileged, [['/meadow/report/', true]]);
   assert.deepEqual(errors, []);
 });
+
+test('the PIN page keeps the address, sends the PIN only in its header and explains a refusal', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 568 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  const entry = readFileSync(join(__dirname,'..','viewer','entry.html'));
+  const answers = [[403,''],[429,''],[503,''],[200,'<title>Login</title>'],[200,'ok\n']], sent = [];
+  let open = false;
+  await page.route('**/*', route => {
+    const request = route.request(), { origin, pathname } = new URL(request.url());
+    if (origin !== 'https://map.invalid') return route.abort();
+    if (pathname === '/_tt/unlock') {
+      sent.push([request.method(),request.url(),request.postData(),request.headers().authorization]);
+      const [status, body] = answers.shift();
+      open = body === 'ok\n';
+      return route.fulfill({ status, body, contentType: 'text/plain' });
+    }
+    return route.fulfill({ contentType: 'text/html', body: open ? '<h1>Example Report</h1>' : entry });
+  });
+  const address = 'https://map.invalid/meadow/report/?photo=2022#tract=3';
+  await page.goto(address);
+  const pin = page.getByLabel('4-Digit PIN');
+  for (const told of [/didn’t match/,/Too many tries/,/unavailable/,/unavailable/]) {
+    await pin.fill('0123');
+    await page.getByRole('button',{ name: 'Open Report' }).click();
+    await page.getByRole('alert').filter({ hasText: told }).waitFor();
+    assert.equal(await pin.inputValue(),'');
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),320);
+  assert.equal(await page.getByRole('link',{ name: 'Return to the map' }).getAttribute('href'),'/');
+  await pin.fill('0123');
+  await pin.press('Enter');
+  await page.getByRole('heading',{ name: 'Example Report' }).waitFor();
+  assert.equal(page.url(),address);
+  const basic = 'Basic ' + Buffer.from('map:0123').toString('base64');
+  assert.deepEqual(sent,Array(5).fill(['GET','https://map.invalid/_tt/unlock',null,basic]));
+});

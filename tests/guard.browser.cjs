@@ -23,6 +23,10 @@ const pages = {
     <dialog><p>Example details</p></dialog>
     <script>seen = getComputedStyle(document.querySelector('h1')).visibility;
       if (location.search === '?focus') document.querySelector('input').focus();</script></body></html>`,
+  // A host that keeps its page covered until the guard is ready.
+  sealed: `<!doctype html><html><head><script src="/map/guard.js"></script>
+    <style>html:not([data-map-guard=ready]) body { opacity: 0 !important; pointer-events: none }</style></head>
+    <body><h1>Example Report</h1></body></html>`,
   // The shared map with what a host adds when it protects the map too.
   map: viewer('index.html').replace('<head>','$&<script src="/map/guard.js"></script>')
     .replace('<h2>Reading The Map</h2>', link + '$&'),
@@ -46,7 +50,7 @@ const map = {
 // `locked` is the host's state.  `access` answers one question, or cuts it off
 // with 0.  `lock` ends when the lock reaches the host.
 async function start(t, init) {
-  const host = { locked: false, asked: 0, errors: [], lock: async () => {},
+  const host = { locked: false, guard: true, asked: 0, errors: [], lock: async () => {},
     access: async () => host.locked ? 401 : 204 };
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url,'http://localhost');
@@ -66,8 +70,8 @@ async function start(t, init) {
     if (modules[pathname] && pathname !== '/map/guard.js') return send(200,mime[pathname.split('.').pop()],modules[pathname]);
     if (pathname === '/map/map.json') return send(200,'application/json',JSON.stringify(map));
     if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
-    if (pathname === '/map/guard.js') return send(200,mime.js,modules[pathname]);
-    if (pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
+    if (pathname === '/map/guard.js') return host.guard ? send(200,mime.js,modules[pathname]) : send(503,'text/plain');
+    if (pathname === '/sealed' || pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
     if (pathname === '/meadow') return send(200,mime.html,pages.map);
     return send(404,'text/plain');
   });
@@ -331,6 +335,20 @@ test('a page is covered from the start until its first answer', async t => {
   host.locked = true;
   answer.open();
   await entry(page);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page that waits for its guard shows nothing when the script never loads', async t => {
+  const { host, tab } = await start(t);
+  host.guard = false;
+  const page = await tab('/sealed',false);
+  await page.waitForLoadState();
+  const { shown, note } = await state(page);
+  assert.deepEqual([shown,note,host.asked],[0,undefined,0]);
+  host.guard = true;
+  await page.reload();
+  await uncovered(page);
+  assert((await state(page)).shown > 0);
   assert.deepEqual(host.errors,[]);
 });
 
