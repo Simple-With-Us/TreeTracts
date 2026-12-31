@@ -1,0 +1,60 @@
+* { box-sizing: border-box }
+:root { font: 15px/1.35 system-ui, sans-serif; color: #143b33; background: #f7f8f2; color-scheme: light }
+body, h1, h2, p { margin: 0 }
+[hidden] { display: none !important }
+#status { padding: 2rem; text-align: center }
+main { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0,1fr) auto }
+header, nav, #layers, footer, label { display: flex; align-items: center }
+header, #layers, footer { padding: 8px 16px; gap: 12px }
+header { background: white; border-bottom: 1px solid #d5dfd9 }
+h1 { font: 700 25px Georgia, serif; letter-spacing: -.8px; margin-right: 12px }
+h2 { font-size: 16px }
+nav { gap: 4px }
+button, label { font: 600 14px/1.25 system-ui, sans-serif; cursor: pointer; color: inherit; white-space: nowrap; border-radius: 8px; min-height: 40px }
+button { padding: 6px 12px; background: white; border: 1px solid #ccdad0 }
+button:hover, label:hover { background: #e6f0e9 }
+button[aria-pressed=true], #open { background: #155945; color: white; border-color: transparent }
+nav button::before { content: ''; display: inline-block; background: var(--swatch); width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; box-shadow: inset 0 0 0 1px #0002 }
+nav button[data-id=""]::before { display: none }
+#info, #open { margin-left: auto }
+#layers { background: #f7f8f2; padding-block: 4px; gap: 8px; overflow-x: auto }
+label { gap: 6px; padding: 0 4px }
+input { accent-color: #166448; width: 17px; height: 17px; margin: 0 }
+#frame { position: relative; overflow: hidden; background: repeating-linear-gradient(130deg,#edf0e7 0 6px,#e6e9df 6px 7px) }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab }
+canvas:active { cursor: grabbing }
+#tools { position: absolute; right: 12px; top: 12px; display: grid; gap: 4px }
+#tools button { width: 44px; height: 44px; padding: 0; font-size: 23px; box-shadow: 0 2px 6px #00261d26 }
+#tools #fit, #tools #north { font-size: 14px }
+#north span { display: block; line-height: 18px; font-size: 22px; color: #a93c25 }
+aside { position: absolute; left: 12px; top: 12px; width: min(335px, 100% - 80px); max-height: calc(100% - 24px); overflow: auto; padding: 16px; border-radius: 12px; box-shadow: 0 2px 24px #123c3338; background: #fffffff7; font-size: 14px }
+aside p + p, h2 + p { margin-top: 12px }
+.close { float: right; font-size: 22px; min-width: 40px; margin: -6px -6px 6px 8px }
+#scale { position: absolute; left: 14px; bottom: 12px; pointer-events: none; text-align: center; font-size: 12px; font-weight: bold; color: #102e25; background: #ffffffe0; border: solid currentColor; border-width: 0 2px 2px }
+footer { font-size: 13px; border-top: 1px solid #ccd8cd }
+footer strong { white-space: nowrap }
+@media (max-width: 760px) {
+  header { display: grid; grid-template-columns: 1fr auto; gap: 5px }
+  nav { grid-row: 2; grid-column: 1 / -1; display: grid; grid-template-columns: auto auto auto auto }
+  header, #layers, footer { padding: 4px 7px }
+  nav button, label, #open, #info { font-size: clamp(11px,3.2vw,14px); padding: 4px; min-width: 0 }
+  nav button::before { width: 7px; height: 7px; margin-right: 3px }
+  #layers { gap: 1px 5px; flex-wrap: wrap }
+  #open { margin-left: 0; padding-inline: 8px }
+  footer { font-size: 11px; gap: 6px }
+  h1 { font-size: 21px }
+}
+@media (max-height: 500px) {
+  h1 { display: none }
+  header { display: flex }
+  nav { display: flex; overflow: auto }
+  #layers { flex-wrap: nowrap; overflow-x: auto }
+  #tools { grid-template-columns: repeat(2, 1fr); gap: 2px; top: 5px; right: 5px }
+  aside { width: min(360px,100% - 120px) }
+  footer, header, #layers { padding-block: 2px }
+}
+@media print {
+  main { height: 90vh; grid-template-rows: 1fr auto }
+  header, #layers, #tools, aside, #scale { display: none }
+  #frame { print-color-adjust: exact }
+}

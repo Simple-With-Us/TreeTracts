@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Property Map · TreeTracts</title>
+  <link rel="stylesheet" href="/map/map.css">
+  <script type="module" src="/map/map.mjs"></script>
+</head>
+<body>
+  <p id="status" role="status">Checking access…</p>
+  <main hidden>
+    <header>
+      <h1>TreeTracts</h1>
+      <nav aria-label="Property"></nav>
+      <button id="info" aria-expanded="false" aria-controls="key">Map Key</button>
+    </header>
+    <section aria-label="Map layers" id="layers">
+      <label><input type="checkbox" id="photo" checked> Aerial</label>
+      <label><input type="checkbox" id="relief" checked> Terrain</label>
+      <label><input type="checkbox" id="contour"> Contours</label>
+      <label><input type="checkbox" id="flow" checked> Flow</label>
+      <label><input type="checkbox" id="lows"> Low Spots</label>
+      <label><input type="checkbox" id="water" checked> Ponds</label>
+      <button id="open" hidden>Open Report</button>
+    </section>
+    <div id="frame">
+      <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus."></canvas>
+      <div id="tools">
+        <button id="north" aria-label="Face north"><span>↑</span>N</button>
+        <button id="plus" aria-label="Zoom in">+</button>
+        <button id="minus" aria-label="Zoom out">−</button>
+        <button id="fit" aria-label="Fit selection">Fit</button>
+      </div>
+      <aside id="key" hidden>
+        <button class="close" aria-label="Close map key">×</button>
+        <h2>Reading The Map</h2>
+        <p id="sources"></p>
+        <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates.</p>
+        <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
+        <p><b>Gold areas</b> show modeled low ground.  Rust marks estimated elevations and violet marks unresolved terrain.  No pond depths or dry conditions are inferred.</p>
+        <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
+        <p id="credits"></p>
+      </aside>
+      <aside id="detail" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
+      <aside id="report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
+      <output id="scale"></output>
+    </div>
+    <footer><strong id="selection"></strong><span id="caption"></span></footer>
+  </main>
+</body>
+</html>
