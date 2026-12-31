@@ -28,7 +28,7 @@ test('optional parcels draw outside property coverage, below fixed borders, at c
     parcels: { rings: [ring(150),ring(160),ring(5000)], area: [[-20,-20],[165,-20],[165,90]] },
   };
   const paint = renderer(canvas, data);
-  assert.equal(await paint.complete, true);
+  assert.equal(await paint.load(), true);
   for (const scale of [0.5, 2]) {
     const view = { ox: 0, oy: 0, angle: 0, scale };
     paint(view, { parcels: true }, 400, 200);

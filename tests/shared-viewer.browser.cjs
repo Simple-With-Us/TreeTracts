@@ -144,7 +144,7 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
     }
     const grid = {width:1024,height:768,matrix,spans};
     const draw = renderer(c,{ properties:{}, rasters:[['grid.png',null,grid]], features:[], ponds:[] });
-    if (!await draw.complete) throw new Error('No picture');
+    if (!await draw.load()) throw new Error('No picture');
     draw({scale:1,angle:0,ox:0,oy:0},{ photo:true },850,640);
     const pixels = g.getImageData(0,0,c.width,c.height).data;
     const toGrid = new DOMMatrix(matrix).inverse();
@@ -293,6 +293,48 @@ test('a map is in use before its pictures arrive, keeps their order and says whe
   await caption('Aerial example');
   await seen('0,0,255,255');
   assert.deepEqual(errors, []);
+});
+
+test('a public map with a missing picture comes back without asking for anything else', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 500, height: 500 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  const asked = [], errors = [], square = '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="#00f"/></svg>';
+  let missing = true;
+  page.on('pageerror', e => errors.push(e.message));
+  const html = assets.get('index.html').toString().replace('<html ','<html data-public-map data-report-path="/meadow/report/" ');
+  const data = { ...map, rasters: [['here.webp',[-300,-300,900,900]], ['gone.webp',[-300,-300,900,900]]],
+    entrances: [['Meadow','meadow'],['Creek','creek'],['Hill','hill']].map(([path, property]) => ({ path, property })) };
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
+    if (origin !== 'https://map.invalid') return route.abort();
+    asked.push(pathname);
+    if (key === 'map.json') return asked.filter(path => path === pathname).length > 1 ? route.abort() : route.fulfill({ json: data });
+    if (key === 'gone.webp' && missing) return route.fulfill({ status: 404 });
+    if (key.endsWith('.webp')) return route.fulfill({ contentType: 'image/svg+xml', body: square });
+    if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+    return route.fulfill({ contentType: 'text/html', body: html });
+  });
+  const shows = (title, caption) => page.waitForFunction(([a, b]) => !document.querySelector('main').hidden &&
+    document.querySelector('#selection').textContent === a && document.querySelector('#caption').textContent.startsWith(b), [title, caption]);
+  await page.goto('https://map.invalid/Meadow');
+  await shows('Meadow','A picture is missing');
+  await page.getByRole('button',{ name: 'Creek', exact: true }).click();
+  await shows('Creek','A picture is missing');
+  asked.length = 0;
+  asked.push('/map/map.json');
+  await page.goBack();
+  await shows('Meadow','A picture is missing');
+  assert.deepEqual(asked,['/map/map.json','/map/gone.webp']);
+  missing = false;
+  await page.goForward();
+  await shows('Creek','Aerial example');
+  assert.deepEqual(asked.slice(2),['/map/gone.webp']);
+  await page.goBack();
+  await shows('Meadow','Aerial example');
+  assert.equal(asked.length,3);
+  assert.deepEqual(errors,[]);
 });
 
 test('compact controls and contour captions leave the camera usable through resize and north reset', async t => {

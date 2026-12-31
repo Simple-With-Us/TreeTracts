@@ -190,7 +190,7 @@ function pictures(rasters, arrived) {
     if (!/^[a-z0-9-]+\.(jpg|webp|png)$/.test(name)) throw new Error('Invalid map asset');
     return { name, bounds, grid, aerial: Boolean(grid) || name.endsWith('.webp') };
   });
-  const complete = Promise.all(images.map(async image => {
+  const load = () => Promise.all(images.filter(image => !image.draw).map(async image => {
     const { name, bounds, grid } = image, img = new Image();
     img.src = '/map/' + name;
     try {
@@ -201,13 +201,13 @@ function pictures(rasters, arrived) {
     arrived();
     return true;
   })).then(results => results.every(Boolean));
-  return { images, complete };
+  return { images, load };
 }
 
-// The returned function has a promise, complete, that tells whether every
-// picture arrived.
+// The returned function has another one, load, that asks for every picture still
+// missing and tells whether all of them are there now.
 export function renderer(canvas, data, arrived = () => {}) {
-  const { images, complete } = pictures(data.rasters ?? [],arrived);
+  const { images, load } = pictures(data.rasters ?? [],arrived);
   const parcels = (data.parcels?.rings ?? []).map(ring => ({ bounds: box(ring), line: path(ring, true) }));
   const parcelArea = data.parcels?.area && path(data.parcels.area, true);
   const items = Object.entries(data.properties).map(([id, item]) => ({ ...prepare(item), id }));
@@ -359,5 +359,5 @@ export function renderer(canvas, data, arrived = () => {}) {
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),
     ];
   }
-  return Object.assign(paint,{ complete });
+  return Object.assign(paint,{ load });
 }

@@ -222,16 +222,15 @@ async function prepare() {
     extent = new Map([...shapes,['',area ? [area] : rings]]);
   }
   model = data; paint = draw; selection = state; outlines = shapes;
+  load();
+}
+// The map is in use meanwhile.
+async function load() {
   pictures = 'loading';
   captions();
-  draw.complete.then(complete => {
-    if (model !== data) return;
-    pictures = complete ? 'complete' : 'missing';
-    // The next return to the page tries again.
-    if (!complete) loaded = undefined;
-    captions();
-    if (!main.hidden) resize();
-  });
+  pictures = await paint.load() ? 'complete' : 'missing';
+  captions();
+  if (!main.hidden) resize();
 }
 
 function arrive() {
@@ -265,6 +264,7 @@ async function enter() {
       throw error;
     }));
     if (ticket !== epoch) return;
+    if (pictures === 'missing') load();
     arrive();
   } catch {
     if (ticket !== epoch) return;
