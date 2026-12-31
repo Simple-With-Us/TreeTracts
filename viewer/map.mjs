@@ -177,7 +177,10 @@ function captions() {
 
 async function prepare() {
   const data = await read('map.json');
-  if (isPublic && !/^\/(?!\/)/.test(reportPath ?? '')) throw new TypeError('The report has no address');
+  // A browser reads some paths, such as /\host, as another site.
+  if (isPublic && !(reportPath?.startsWith('/') && new URL(reportPath,location.href).origin === location.origin)) {
+    throw new TypeError('The report has no address');
+  }
   if (isPublic && !Object.keys(data.properties).every(id => entrance(data,id))) {
     throw new TypeError('A property has no entrance');
   }
@@ -299,17 +302,15 @@ canvas.onwheel = e => {
   zoom(Math.exp(Math.min(1,Math.max(-1,-e.deltaY*.002))),[e.offsetX,e.offsetY]);
 };
 canvas.onkeydown = e => {
+  // Leave the browser its own shortcuts, such as Alt and Left to go back.
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   // Small enough that a step can bring every feature into the reach of Enter.
   const delta = {ArrowUp: [0,30], ArrowDown: [0,-30], ArrowLeft: [30,0], ArrowRight: [-30,0]}[e.key];
   if (delta) move([0,0],delta);
   else if (['+','='].includes(e.key)) zoom(1.6);
   else if (e.key === '-') zoom(1/1.6);
   else if (e.key === 'Home') fit();
-  else if (e.key === 'Enter') {
-    // The last step may still wait for its frame.
-    redraw();
-    inspect(center());
-  }
+  else if (e.key === 'Enter') inspect(center());
   else return;
   e.preventDefault();
 };
@@ -349,10 +350,13 @@ canvas.onclick = () => {
   if (point) inspect(point);
 };
 function inspect(point) {
+  // The last move may still wait for its frame.
+  redraw();
   if (!hit) return;
   const notes = hit(point);
-  // On a protected map an empty spot must not close or stop a report.
-  if (!notes.length && !isPublic) {
+  // On a protected map an empty spot must not close or stop a report.  None is
+  // open or loading beside the map key.
+  if (!notes.length && !isPublic && $('#key').hidden) {
     $('#detail').hidden = true;
     return;
   }

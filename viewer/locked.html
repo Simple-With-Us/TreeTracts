@@ -12,18 +12,24 @@
   // This page alone locks nothing, so it tells nobody while the access lasts or
   // from inside another page.
   (async () => {
-    if (window !== top) return;
     const name = 'map-locked';
-    let open = false;
-    try {
-      const { status } = await fetch('/map/access',{
-        cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(2000),
-      });
-      open = status === 204;
-    } catch { /* no answer, so better tell */ }
-    if (!open) {
-      try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
-      try { new BroadcastChannel(name).postMessage(name); } catch { /* unsupported */ }
+    let done = window !== top;
+    function tell(what) {
+      if (done) return;
+      done = true;
+      try { localStorage.setItem(name,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+      try { new BroadcastChannel(name).postMessage(what); } catch { /* unsupported */ }
+    }
+    // Somebody who leaves before the answer still lets the reports ask for themselves.
+    addEventListener('pagehide',() => { tell('map-check'); });
+    if (!done) {
+      try {
+        const { status } = await fetch('/map/access',{
+          cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(2000),
+        });
+        done ||= status === 204;
+      } catch { /* no answer, so better tell */ }
+      tell(name);
     }
     location.replace('/');
   })();

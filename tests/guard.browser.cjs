@@ -51,9 +51,9 @@ const map = {
 };
 
 // `locked` is the host's state.  `access` answers one question, or cuts it off
-// with 0.  `lock` ends when the lock reaches the host.
+// with 0.  `lock` ends when the lock reaches the host, `page` when its page is sent.
 async function start(t, init) {
-  const host = { locked: false, guard: true, rest: async () => {}, asked: 0, errors: [], lock: async () => {},
+  const host = { locked: false, guard: true, rest: async () => {}, asked: 0, errors: [], lock: async () => {}, page: async () => {},
     access: async () => host.locked ? 401 : 204 };
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url,'http://localhost');
@@ -69,7 +69,10 @@ async function start(t, init) {
       host.locked = true;
       return response.writeHead(302,{ location: '/locked', connection: 'close' }).end();
     }
-    if (pathname === '/locked') return send(200,mime.html,pages.locked);
+    if (pathname === '/locked') {
+      await host.page();
+      return send(200,mime.html,pages.locked);
+    }
     if (pathname === '/Orchard') return send(200,mime.html,pages.open);
     if (modules[pathname] && pathname !== '/map/guard.js') return send(200,mime[pathname.split('.').pop()],modules[pathname]);
     if (pathname === '/map/map.json') return send(200,'application/json',JSON.stringify(map));
@@ -289,6 +292,25 @@ test('a stalled lock stays a lock until somebody opens a fresh page', async t =>
   assert.deepEqual(host.errors,[]);
 });
 
+test('a report opened while a lock stalls is told when the lock arrives', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const slow = gate(), last = gate();
+  host.lock = () => slow.wait;
+  host.page = () => last.wait;
+  await first.locator('#lockMaps').click({ noWaitAfter: true });
+  await next.getByText(/were locked/).waitFor();
+  await next.reload();
+  await uncovered(next);
+  // The first page hears that the access is gone before its next page is there.
+  slow.open();
+  await entry(first);
+  await entry(next);
+  last.open();
+  assert.deepEqual(host.errors,[]);
+});
+
 test('the lock link opened in a new tab locks the page it came from too', async t => {
   const { host, tab, opened } = await start(t);
   const page = await tab('/report?photo=2022');
@@ -457,6 +479,39 @@ test('the page after a lock tells nobody while the access lasts', async t => {
   await uncovered(first);
   assert.equal(await first.evaluate(() => window.born),'before');
   assert(host.asked >= asked+2);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('leaving the page after a lock early still lets a visible report ask', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const asked = host.asked;
+  const typed = await tab('/lock',false);
+  while (host.asked === asked) await typed.waitForTimeout(20);
+  await uncovered(next);
+  await typed.getByText('Return to the map').click();
+  await entry(typed);
+  await hidden(next);
+  answer.open();
+  await entry(next);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('the page after a lock goes on inside another page too, and tells nobody', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report');
+  await first.evaluate(() => { window.born = 'before'; });
+  await next.evaluate(() => {
+    document.body.append(Object.assign(document.createElement('iframe'),{ src: '/locked', name: 'inside' }));
+  });
+  await when(next,() => frames.inside?.location.pathname === '/report');
+  await first.waitForTimeout(300);
+  await uncovered(first);
+  assert.equal(await first.evaluate(() => window.born),'before');
   assert.deepEqual(host.errors,[]);
 });
 

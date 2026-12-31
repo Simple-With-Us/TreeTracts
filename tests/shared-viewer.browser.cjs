@@ -371,6 +371,10 @@ test('keys open and close the notes and the map key, and a long name stays insid
     for (const key of ['ArrowRight','ArrowRight','Enter']) el.dispatchEvent(new KeyboardEvent('keydown',{ key }));
   });
   assert.equal(await page.locator('#detail').isVisible(), false);
+  // The browser keeps its own shortcuts.  None of them moves the map.
+  assert.deepEqual(await page.locator('canvas').evaluate(el => [{ key: 'ArrowRight' },{ key: 'ArrowRight', altKey: true },
+    { key: '-', ctrlKey: true },{ key: 'ArrowLeft', metaKey: true },{ key: 'ArrowLeft' }].map(keys =>
+    el.dispatchEvent(new KeyboardEvent('keydown',{ ...keys, cancelable: true })))),[false,true,true,true,false]);
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');
@@ -427,6 +431,20 @@ test('a tap opens the notes and keeps them open, also under the close button', a
   await page.mouse.up();
   assert.equal(await page.locator('#detail').isVisible(), false);
   await tapped(corner);
+  // A tap in the frame of a move looks at the moved map.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => addEventListener('click',() => {
+    for (let n = 0; n < 6; n++) document.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown',{ key: 'ArrowRight' }));
+  },{ capture: true, once: true }));
+  await page.mouse.click(...corner);
+  assert.equal(await page.locator('#detail').isVisible(), false);
+  // An empty spot closes the map key.
+  const info = page.getByRole('button', { name: 'Map Key', exact: true });
+  await info.click();
+  assert.equal(await page.locator('#key').isVisible(), true);
+  await page.mouse.click(bounds.x + bounds.width - 20, bounds.y + bounds.height - 20);
+  assert.equal(await page.locator('#key').isVisible(), false);
+  assert.equal(await info.getAttribute('aria-expanded'), 'false');
 });
 
 test('every property button and Show All stay in sight on a phone', async t => {
@@ -436,8 +454,8 @@ test('every property button and Show All stay in sight on a phone', async t => {
     pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: { ...map, properties } }));
   await page.locator('main').waitFor();
   assert.equal(await page.locator('#open').isVisible(), true);
-  // Upright, on its side with a notch at both ends, and tablets.
-  for (const [width, height, notch] of [[320,700,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
+  // Upright, low, on its side with a notch at both ends, and tablets.
+  for (const [width, height, notch] of [[320,700,0],[320,460,0],[412,400,0],[567,400,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
     [568,320,0],[812,375,47],[844,390,47],[768,1024,0],[834,1112,0],[1280,700,0]]) {
     await page.setViewportSize({ width, height });
     await page.locator('main').evaluate((el, px) => { el.style.paddingInline = px + 'px'; }, notch);
@@ -694,10 +712,12 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.equal(await bitmap(), fitted);
 
   // The browser keeps the first of two equal attributes.
-  forwarding = 'data-report-path="" ';
-  await page.goto(origin + '/West');
-  await page.getByText(/Map unavailable/).waitFor();
-  assert.equal(await page.locator('#open').isVisible(), false);
+  for (const path of ['','report','//elsewhere.invalid/','/\\elsewhere.invalid/','/\t/elsewhere.invalid/']) {
+    forwarding = `data-report-path="${path}" `;
+    await page.goto(origin + '/West');
+    await page.getByText(/Map unavailable/).waitFor();
+    assert.equal(await page.locator('#open').isVisible(), false);
+  }
   forwarding = 'data-public-map="false" ';
   await page.goto(origin + '/West');
   await page.getByText(/Check access/).waitFor();

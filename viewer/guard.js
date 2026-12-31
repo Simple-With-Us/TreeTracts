@@ -25,7 +25,7 @@
     'font:18px/1.5 system-ui,sans-serif;color:#163528;background:#f4f6ed';
 
   const background = () => document.visibilityState === 'hidden';
-  let turn = 0, ended = false, opened = false, printing = false, told = false;
+  let turn = 0, ended = false, opened = false, locking = false, printing = false, told = false;
   const questions = new Set();
   let focused, channel, sealed = [];
 
@@ -89,9 +89,10 @@
       const answer = await ask();
       if (mine !== turn) return;
       if (answer === 'locked') {
-        // This page found out by itself.  Let the others ask too.  The access may
-        // be back before they do, so this is not a lock.
-        if (opened && !ended) tell(CHECK);
+        // This page found out by itself, or its own lock has arrived and the reload
+        // may keep locked.html from telling a report opened since.  Let the others
+        // ask too.  The access may be back before they do, so this is not a lock.
+        if (locking || opened && !ended) tell(CHECK);
         // The same address brings up the entry page and keeps the saved view.
         // A host that serves the page but refuses access must not cause a loop.
         const [entry] = performance.getEntriesByType('navigation');
@@ -141,6 +142,7 @@
   });
   for (const type of ['click','auxclick']) addEventListener(type,event => {
     if (event.button === 2 || !event.target.closest?.(LINK)) return;
+    locking = true;
     tell(NAME);
     locked();
   },true);
