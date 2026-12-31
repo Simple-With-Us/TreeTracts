@@ -73,7 +73,8 @@ function resize() {
   const size = viewport();
   if (!size.width || !size.height) return;
   // Keep the entire canvas for painting.  Fit ends at the left of the tools.
-  const available = { ...size, width: Math.max(1, $('#tools').offsetLeft) };
+  const tools = $('#tools');
+  const available = { ...size, width: tools.offsetParent ? Math.max(1, tools.offsetLeft) : size.width };
   minimum = fitView(outlines,null,available).scale;
   if (autoFit || !view || !viewSize) {
     view = fitView(outlines,selection.target,available);
@@ -279,9 +280,15 @@ window.addEventListener('beforeprint', () => {
   printing = true;
   paint(fitView(outlines,selection.target,size), layers(), size.width, size.height);
 });
-window.addEventListener('afterprint', () => {
+function restoreScreen() {
+  if (!printing) return;
   printing = false;
   resize();
+}
+window.addEventListener('afterprint', restoreScreen);
+// Some print dialogs leave print media without dispatching afterprint.
+window.matchMedia('print').addEventListener('change', event => {
+  if (!event.matches) restoreScreen();
 });
 window.addEventListener('popstate',enter);
 window.addEventListener('pagehide',conceal);

@@ -332,7 +332,7 @@ test('compact controls and contour captions leave the camera usable through resi
   near(north.y, resized.y);
 });
 
-test('print layout keeps the bitmap aspect and restores screen zoom', async t => {
+test('print media exit restores the camera without afterprint and allows gestures', async t => {
   const screen = { width: 390, height: 844 };
   const page = await fixturePage(t,screen,(route, pathname) =>
     pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: map }));
@@ -354,6 +354,53 @@ test('print layout keeps the bitmap aspect and restores screen zoom', async t =>
   }
   await page.emulateMedia({media:'screen'});
   await page.setViewportSize(screen);
-  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  // A dismissed print dialog can switch media back without firing afterprint.  The
+  // preserved screen view must resume drawing and accept input.
   assert.deepEqual(await measure(),before);
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  const zoomed = await measure();
+  assert.notEqual(zoomed.scale,before.scale);
+  const canvas = page.locator('canvas');
+  const image = await canvas.evaluate(c => c.toDataURL());
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('beforeprint'));
+    window.dispatchEvent(new Event('afterprint'));
+  });
+  assert.equal(await canvas.evaluate(c => c.toDataURL()),image);
+  const bounds = await canvas.boundingBox();
+  const x = bounds.x + bounds.width/2, y = bounds.y + bounds.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+24,y+18);
+  await page.mouse.up();
+  await measure();
+  assert.notEqual(await canvas.evaluate(c => c.toDataURL()),image);
+});
+
+test('fit uses the canvas width when the tools have no layout box', async t => {
+  const page = await fixturePage(t,{width:390,height:844},(route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({status:204}) : route.fulfill({json:map}));
+  await page.locator('main').waitFor();
+  const canvas = page.locator('canvas');
+  const meadowWidth = () => canvas.evaluate(async c => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const {width,height} = c, pixels = c.getContext('2d').getImageData(0,0,width,height).data;
+    let left = width, right = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = 4*(y*width+x);
+      if (pixels[i] === 238 && pixels[i+1] === 187 && pixels[i+2] === 53 && pixels[i+3] === 255) {
+        left = Math.min(left,x); right = Math.max(right,x);
+      }
+    }
+    return right-left;
+  });
+  const withTools = await meadowWidth();
+  assert(withTools > 0);
+  await page.locator('#tools').evaluate(el => { el.style.display = 'none'; });
+  assert.equal(await page.locator('#tools').evaluate(el => el.offsetParent),null);
+  await canvas.focus();
+  await page.keyboard.press('Home');
+  const withoutTools = await meadowWidth();
+  assert(withoutTools > withTools+30);
+  assert(Math.abs(withoutTools-(390-48)) <= 8, `unexpected full-width fit: ${withoutTools}`);
 });
