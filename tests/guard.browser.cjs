@@ -35,7 +35,10 @@ const pages = {
     .replace('/_tt/logout','/lock'),
   entry: '<!doctype html><title>Entry</title><label>PIN <input id="pin"></label>',
   blank: '<!doctype html><style>html { background: #f4f6ed }</style>',
-  gone: '<!doctype html><script>location.replace("/report")</script>',
+  locked: viewer('locked.html').replaceAll("'/'","'/report'"),
+  // It arrives in two parts.
+  slow: ['<!doctype html><html><head><script src="/map/guard.js"></script></head><body><input aria-label="Search">',
+    '<p>Example figures</p></body></html>'],
 };
 const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','guard.js']
   .map(name => ['/map/' + name,viewer(name)]));
@@ -50,7 +53,7 @@ const map = {
 // `locked` is the host's state.  `access` answers one question, or cuts it off
 // with 0.  `lock` ends when the lock reaches the host.
 async function start(t, init) {
-  const host = { locked: false, guard: true, asked: 0, errors: [], lock: async () => {},
+  const host = { locked: false, guard: true, rest: async () => {}, asked: 0, errors: [], lock: async () => {},
     access: async () => host.locked ? 401 : 204 };
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url,'http://localhost');
@@ -64,13 +67,19 @@ async function start(t, init) {
     if (pathname === '/lock') {
       await host.lock();
       host.locked = true;
-      return send(200,mime.html,pages.gone);
+      return response.writeHead(302,{ location: '/locked', connection: 'close' }).end();
     }
+    if (pathname === '/locked') return send(200,mime.html,pages.locked);
     if (pathname === '/Orchard') return send(200,mime.html,pages.open);
     if (modules[pathname] && pathname !== '/map/guard.js') return send(200,mime[pathname.split('.').pop()],modules[pathname]);
     if (pathname === '/map/map.json') return send(200,'application/json',JSON.stringify(map));
     if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
     if (pathname === '/map/guard.js') return host.guard ? send(200,mime.js,modules[pathname]) : send(503,'text/plain');
+    if (pathname === '/slow') {
+      response.writeHead(200,{ 'content-type': mime.html, connection: 'close' }).write(pages.slow[0]);
+      await host.rest();
+      return response.end(pages.slow[1]);
+    }
     if (pathname === '/sealed' || pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
     if (pathname === '/meadow') return send(200,mime.html,pages.map);
     return send(404,'text/plain');
@@ -368,6 +377,8 @@ test('nothing on a covered page takes keys before the first yes', async t => {
   }),'BODY');
   answer.open();
   await uncovered(page);
+  // What the page asked for while it was covered is not made up for.
+  await page.keyboard.press('Tab');
   assert.equal(await active(),'INPUT');
   await page.keyboard.type('elm');
   assert.equal(await page.locator('input').inputValue(),'elm');
@@ -381,6 +392,57 @@ test('nothing on a covered page takes keys before the first yes', async t => {
   await when(back,() => document.visibilityState === 'hidden');
   await covered(back);
   assert.equal(await back.evaluate(() => document.body.inert),true);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page takes no keys while its second half is still on the way', async t => {
+  const { host, tab } = await start(t);
+  const rest = gate(), answer = gate();
+  host.rest = () => rest.wait;
+  host.access = async () => { await answer.wait; return 204; };
+  const page = await tab('/blank',false);
+  await page.evaluate(() => { setTimeout(() => { location = '/slow'; }); });
+  await when(page,() => location.pathname === '/slow' && document.querySelector('input'));
+  assert.deepEqual(await page.evaluate(() => [document.readyState,document.body.inert]),['loading',true]);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('oak');
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.tagName,document.querySelector('input').value]),['BODY','']);
+  await covered(page);
+  answer.open();
+  await uncovered(page);
+  assert.equal(await page.evaluate(() => document.readyState),'loading');
+  await page.locator('input').fill('elm');
+  rest.open();
+  await page.getByText('Example figures').waitFor();
+  assert.equal(await page.locator('input').inputValue(),'elm');
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a lock by its address, without a click, hides a visible report too', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const typed = await tab('/lock',false);
+  await entry(typed);
+  await hidden(next);
+  assert.equal((await state(next)).front,true);
+  await covered(next);
+  answer.open();
+  await entry(next);
+  assert.equal(await path(next),'/report#tract=3');
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page that finds the access gone tells the others', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report');
+  host.locked = true;
+  await first.evaluate(() => { dispatchEvent(new Event('focus')); });
+  await entry(first);
+  await entry(next);
   assert.deepEqual(host.errors,[]);
 });
 

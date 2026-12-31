@@ -26,6 +26,7 @@
 
   const background = () => document.visibilityState === 'hidden';
   let turn = 0, ended = false, opened = false, locking = false, printing = false, told = false;
+  const questions = new Set();
   let focused, channel;
 
   // Keep keys, search and screen readers out as well.
@@ -49,13 +50,17 @@
     if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
     focused = undefined;
   }
+  // Drop what is still being asked.  Several locks in a row would otherwise pile
+  // up on a slow host and leave no connection for the next page.
   function leave() {
     ++turn;
+    for (const stop of questions) stop.abort();
     hide();
   }
 
   async function ask() {
     const stop = new AbortController();
+    questions.add(stop);
     const timer = setTimeout(() => stop.abort(),TIMEOUT);
     try {
       const { status } = await fetch(ACCESS,{
@@ -67,6 +72,7 @@
       return 'unknown';
     } finally {
       clearTimeout(timer);
+      questions.delete(stop);
     }
   }
 
@@ -80,6 +86,8 @@
       const answer = await ask();
       if (mine !== turn) return;
       if (answer === 'locked') {
+        // This page found out by itself.  Spare the others the same surprise.
+        if (opened && !ended) tell();
         // The same address brings up the entry page and keeps the saved view.
         // A host that serves the page but refuses access must not cause a loop.
         const [entry] = performance.getEntriesByType('navigation');
@@ -152,9 +160,14 @@
     if (!told || (await ask() !== 'open' && mine === turn)) check();
   });
 
-  // A lock may have come between this document and its script.  The body
-  // follows later, with whatever the page put the focus on.
+  // A lock may have come between this document and its script.
   check();
-  addEventListener('DOMContentLoaded',() => { if ('mapHidden' in root.dataset) seal(); });
+  // The body follows later.  Seal it as soon as it exists, because a page can
+  // take keys long before it has loaded.
+  new MutationObserver((_, observer) => {
+    if (!document.body) return;
+    observer.disconnect();
+    if ('mapHidden' in root.dataset) seal();
+  }).observe(root,{ childList: true });
   root.dataset.mapGuard = 'ready';
 })();

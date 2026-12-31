@@ -9,7 +9,7 @@ const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight
 const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
 let model, selection, paint, outlines, extent, place, view, hit, loaded;
-let epoch = 0, pending, frame, minimum, tap;
+let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
@@ -30,7 +30,15 @@ function clearReport() {
   $('#report div').replaceChildren();
 }
 
+// Move the focus into a panel, so that it is read out, and back when it closes.
+function reveal(panel, from) {
+  opener = from;
+  panel.hidden = false;
+  panel.focus({ preventScroll: true });
+}
 function dismiss() {
+  if (document.activeElement?.closest('aside')) opener?.focus({ preventScroll: true });
+  opener = undefined;
   selection?.closeReport();
   clearReport();
   $('#detail').hidden = $('#key').hidden = true;
@@ -173,7 +181,7 @@ async function prepare() {
     load: signal => read('report',signal),
     display(result) {
       $('#report div').textContent = result.text;
-      $('#report').hidden = false;
+      reveal($('#report'),$('#open'));
     },
     clear: clearReport,
   });
@@ -254,9 +262,10 @@ $('#open').onclick = async () => {
 $('#info').onclick = () => {
   const open = $('#key').hidden;
   dismiss();
-  $('#key').hidden = !open;
+  if (open) reveal($('#key'),$('#info'));
   $('#info').setAttribute('aria-expanded',String(open));
 };
+document.addEventListener('keydown',e => { if (e.key === 'Escape') dismiss(); });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
 for (const input of inputs) input.onchange = () => { dismiss(); captions(); resize(); };
 $('#fit').onclick = () => fit();
@@ -283,6 +292,7 @@ canvas.onkeydown = e => {
   else if (['+','='].includes(e.key)) zoom(1.6);
   else if (e.key === '-') zoom(1/1.6);
   else if (e.key === 'Home') fit();
+  else if (e.key === 'Enter') inspect(center());
   else return;
   e.preventDefault();
 };
@@ -314,17 +324,22 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
   if (pointers.delete(e.pointerId)) tap = undefined;
 };
 canvas.onpointerup = e => {
-  if (!pointers.delete(e.pointerId) || !tap || !hit) return;
-  const notes = hit(tap);
+  if (!pointers.delete(e.pointerId) || !tap) return;
+  const point = tap;
   tap = undefined;
+  inspect(point);
+};
+function inspect(point) {
+  if (!hit) return;
+  const notes = hit(point);
   dismiss();
   for (const note of notes) {
     const p = document.createElement('p');
     p.textContent = note;
     $('#detail div').append(p);
   }
-  $('#detail').hidden = !notes.length;
-};
+  if (notes.length) reveal($('#detail'),canvas);
+}
 new ResizeObserver(resize).observe(canvas);
 // Page layout can change after beforeprint.  Fit the selected property into
 // the bitmap once, then let print CSS scale it uniformly without moving view.

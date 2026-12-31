@@ -33,18 +33,19 @@
         <span></span></label>
     </section>
     <div id="frame">
-      <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus."></canvas>
+      <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus.  Enter opens the notes at the center."></canvas>
+      <div id="aim" aria-hidden="true"></div>
       <div id="tools">
         <button id="north" aria-label="Face north"><span>↑</span>N</button>
         <button id="plus" aria-label="Zoom in">+</button>
         <button id="minus" aria-label="Zoom out">−</button>
         <button id="fit" aria-label="Fit selection">Fit</button>
       </div>
-      <aside id="key" hidden>
+      <aside id="key" tabindex="-1" aria-label="Map key" hidden>
         <button class="close" aria-label="Close map key">×</button>
         <h2>Reading The Map</h2>
         <p id="sources"></p>
-        <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates.</p>
+        <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates, or move it into the circle with the arrow keys and press Enter.</p>
         <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
         <p><b>Gold areas</b> show modeled low ground.  Rust marks estimated elevations and violet marks unresolved terrain.  No pond depths or dry conditions are inferred.</p>
         <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
@@ -52,8 +53,8 @@
         <p id="credits"></p>
         <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
       </aside>
-      <aside id="detail" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
-      <aside id="report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
+      <aside id="detail" tabindex="-1" aria-label="Details" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
+      <aside id="report" tabindex="-1" aria-label="Report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
       <output id="scale"></output>
     </div>
     <footer><strong id="selection"></strong><span id="caption"></span></footer>

@@ -3,7 +3,8 @@
 body, h1, h2, p { margin: 0 }
 [hidden] { display: none !important }
 #status { padding: 2rem; text-align: center }
-main { height: 100vh; height: 100dvh; display: grid; grid-template: auto auto minmax(0,1fr) auto / minmax(0,1fr) }
+/* Everything stays clear of a notch and the bar at the bottom of a phone. */
+main { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); height: 100vh; height: 100dvh; display: grid; grid-template: auto auto minmax(0,1fr) auto / minmax(0,1fr) }
 header, nav, #layers, footer, label { display: flex; align-items: center }
 header, #layers, footer { padding: 8px 16px; gap: 12px }
 header { background: white; border-bottom: 1px solid #d5dfd9 }
@@ -28,21 +29,25 @@ input { accent-color: #166448; width: 17px; height: 17px; margin: 0 }
 #frame { position: relative; overflow: hidden; background: repeating-linear-gradient(130deg,#edf0e7 0 6px,#e6e9df 6px 7px) }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab }
 canvas:active { cursor: grabbing }
+/* As wide as the reach of Enter and of a finger. */
+#aim { display: none; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border: 2px solid #143b33; border-radius: 50%; box-shadow: 0 0 0 2px white, inset 0 0 0 2px white; pointer-events: none }
+canvas:focus-visible + #aim { display: block }
 #tools { position: absolute; right: 12px; top: 12px; display: grid; gap: 4px }
 #tools button { width: 44px; height: 44px; padding: 0; font-size: 23px; box-shadow: 0 2px 6px #00261d26 }
 #tools #fit, #tools #north { font-size: 14px }
 #north span { display: block; line-height: 18px; font-size: 22px; color: #a93c25 }
 aside { position: absolute; z-index: 1; left: 12px; top: 12px; width: min(335px, 100% - 80px); max-height: calc(100% - 24px); overflow: auto; padding: 16px; border-radius: 12px; box-shadow: 0 2px 24px #123c3338; background: #fffffff7; font-size: 14px }
+aside:focus { outline: none }
 aside p + p, h2 + p { margin-top: 12px }
 #lock a { display: inline-block; padding: 10px 0; color: #155945 }
 .close { float: right; font-size: 22px; min-width: 40px; margin: -6px -6px 6px 8px }
 #scale { white-space: nowrap; position: absolute; left: 14px; bottom: 12px; pointer-events: none; text-align: center; font-size: 12px; font-weight: bold; color: #102e25; background: #ffffffe0; border: solid currentColor; border-width: 0 2px 2px }
 footer { font-size: 13px; border-top: 1px solid #ccd8cd }
-footer strong { white-space: nowrap }
+footer strong { flex: none; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #caption { min-width: 0; overflow-wrap: anywhere }
 @media (max-width: 760px) {
   header { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 5px }
-  nav { grid-row: 2; grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content,1fr) }
+  nav { grid-row: 2; grid-column: 1 / -1; margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content,1fr) }
   header, #layers, footer { padding: 4px 7px }
   nav button, label, #open, #info { font-size: clamp(11px,3.2vw,14px); padding: 4px; min-width: 0 }
   nav button::before { width: 7px; height: 7px; margin-right: 3px }
@@ -61,8 +66,8 @@ footer strong { white-space: nowrap }
   footer, header, #layers { padding-block: 2px }
 }
 @media print {
-  main { height: auto; display: block; break-inside: avoid }
-  header, #layers, #tools, aside, #scale { display: none }
+  main { padding: 0; height: auto; display: block; break-inside: avoid }
+  header, #layers, #tools, #aim, aside, #scale { display: none !important }
   #frame { print-color-adjust: exact; background: none }
   canvas { width: auto; height: auto; max-width: 100%; max-height: 80vh; margin-inline: auto; object-fit: contain }
 }

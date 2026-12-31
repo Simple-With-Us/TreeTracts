@@ -332,6 +332,45 @@ test('compact controls and contour captions leave the camera usable through resi
   near(north.y, resized.y);
 });
 
+test('keys open and close the notes and the map key, and a long name stays inside a phone', async t => {
+  const data = {
+    ...map,
+    properties: { ...map.properties, meadow: { ...map.properties.meadow, title: 'Meadow With a Name Much Too Long for a Phone' } },
+    // Under the center of the canvas, a little to the right of the parcel's own center.
+    features: [{ kind: 'portal', ring: [[154,60]], note: 'Example culvert, seen in 2026' }],
+  };
+  const page = await fixturePage(t, { width: 390, height: 844 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: data }));
+  await page.locator('main').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  const active = () => page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+  await page.locator('#fit').focus();
+  assert.equal(await page.locator('#aim').isVisible(), false);
+  await page.locator('canvas').focus();
+  assert.equal(await page.locator('#aim').isVisible(), true);
+  await page.keyboard.press('Enter');
+  await page.getByText('Example culvert, seen in 2026').waitFor();
+  assert.equal(await active(), 'detail');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#detail').isVisible(), false);
+  assert.equal(await active(), 'CANVAS');
+  await page.keyboard.press('ArrowRight');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#detail').isVisible(), false);
+
+  const info = page.getByRole('button', { name: 'Map Key', exact: true });
+  await info.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await active(), 'key');
+  assert.equal(await info.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#key').isVisible(), false);
+  assert.equal(await active(), 'info');
+  assert.equal(await info.getAttribute('aria-expanded'), 'false');
+});
+
 test('print media exit restores the camera with early or missing afterprint and allows gestures', async t => {
   const screen = { width: 390, height: 844 };
   const page = await fixturePage(t,screen,(route, pathname) =>
