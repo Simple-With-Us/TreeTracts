@@ -193,7 +193,8 @@ export async function renderer(canvas, data) {
     const draw = grid ? mosaic(image, grid) : g => g.drawImage(image,...bounds);
     return { name, draw, aerial: Boolean(grid) || name.endsWith('.webp') };
   }));
-  const items = Object.values(data.properties).map(prepare);
+  const parcels = (data.parcels?.rings ?? []).map(ring => ({ bounds: box(ring), line: path(ring, true) }));
+  const items = Object.entries(data.properties).map(([id, item]) => ({ ...prepare(item), id }));
   if (items.length) {
     // One fixed extent contains every 75 m coverage buffer, including its edge.
     const [left, top, right, bottom] = box(items.flatMap(item => [
@@ -217,7 +218,8 @@ export async function renderer(canvas, data) {
   }
   const g = canvas.getContext('2d');
 
-  return function paint(view, layers, width, height) {
+  // A tract in focus gets a stronger outline than its neighbors.
+  return function paint(view, layers, width, height, tract) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -287,8 +289,19 @@ export async function renderer(canvas, data) {
       }
       g.restore();
     }
+    if (layers.parcels) {
+      for (const { bounds, line } of parcels) {
+        if (!visible(bounds,ground)) continue;
+        stroke(line,'#342847cf',2.2);
+        stroke(line,'#f1d8ff',1);
+      }
+    }
     for (const { borders, color } of items) for (const border of borders) {
       stroke(border,'#162b29eb',4.4); stroke(border,color,2.4);
+    }
+    if (tract) {
+      const { borders, color } = items.find(item => item.id === tract.property);
+      stroke(borders[tract.ring],'#162b29',7.4); stroke(borders[tract.ring],color,4.8);
     }
     g.restore();
     const ponds = pondLayer(view,layers.water ? data.ponds ?? [] : []);

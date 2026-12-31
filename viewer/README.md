@@ -1,22 +1,47 @@
 # Shared Map Components
 
-These modules handle local view state and drawing.  The current publisher and protected routes are unchanged.  Run the fictional checks from the repository root with `node --test tests/shared-map.test.mjs`.
+These modules handle local view state and drawing.  One page serves two kinds of host.  A public map opens for anyone and only links to a protected report.  Without the public mark the page asks for access first, so forgetting the mark never opens a map.  Run the fictional checks from the repository root with `node --test tests/shared-map.test.mjs tests/parcel-layer.test.mjs`.
 
-## Private Preview
+## Public Map
 
-`index.html` is a client for a protected host.  The host must authorize the document, modules, maps, images and report separately.  The client expects a fresh HTTP 204 at `/map/access`, JSON at `/map/map.json` and an explicitly requested JSON response at `/map/report` with a plain `text` field.  A login redirect or an HTML response fails closed.  Keep the existing publisher until real access, report parity, legacy links and rollback have all been verified.
+The host marks the HTML element of `index.html` and changes nothing else in the page or its scripts:
 
-The host resolves case variants of each approved single-segment path with or without a trailing slash.  The legacy host alone sets the HTML element’s `data-legacy-root` to an approved slug.  Exit clears the report and canvas.  A history traversal or cached return checks access again before restoring the selected property.  Show All uses `view=all` and keeps the remaining URL parameters.
+```html
+<html lang="en" data-public-map data-report-path="/meadow/report/">
+```
 
-The optional browser checks use an existing Playwright installation with Chromium.  Run `node --test tests/shared-viewer.browser.cjs` with Playwright available to Node.  They intercept all routes locally, exercise three fictional properties and deliver a delayed report while the selected property changes.  A rotated synthetic aerial checks opaque interiors, bright and dark features, holes and separated coverage.  The suite also exercises a failed download followed by fresh access, compact controls, two-finger rotation and print layout.  It does not exercise a real access gate or physical phone.
+- Leave the public mark empty or give it the value `true`.  Any other value keeps the page protected.
+- The page never asks `/map/access` and never loads the report.  Open Report goes to `data-report-path`, where the host asks for the PIN.  Put nothing into the public files that belongs behind it.
+- `entrances` in `map.json` lists the addresses.  Each has a `path` and a `property`.  A tract also has a `ring`, counted from 0 in the outlines of its property, and a `title`.  Write the path without a trailing slash.  Visitors may add one, and letter case doesn’t matter.
+- Every property needs an entrance without a ring.  The first one is the address that the property’s button uses.  The root shows everything.
+- Show All stays with the link that opened the map.  After a link to a property or one of its tracts it shows that whole property, also after a look at a neighbor.  Only at the root it shows every property.  The rest of the map stays in reach by zooming out or dragging.
+- A tract only sets the view.  Its outline is drawn stronger, and the rest of the map stays in reach.  Fit, print and Back return to the tract.
+- Lock Report in the map key leads to `/_tt/logout`.  It first tells other open windows, so a guarded report there hides at once.
+- A host that sends an old saved link on to the report sets `data-forwarding` before the map script runs.  The map then doesn’t load.
+
+`parcels` in `map.json` adds an optional layer of property lines with its own checkbox, off at first.  It has a `label` for the checkbox, a `caption` for the line below the map, a `source` for the map key and `rings`.  Give the date in the caption and say there that the lines are not a survey, because a printout shows only the caption.  Keep their source out of the general `sources` and `credits`, so it goes when the layer goes.  The lines are drawn below the outlines of the mapped properties, and zooming out ends where the last of them is in view.  Supply outlines only, without names of owners.
+
+## PIN Page
+
+`entry.html` is what a host answers with while the report is locked, at the address that was asked for.  It sends the PIN to `/_tt/unlock` in a Basic authorization header, never in the address.  The host answers `ok` and sets its own cookie, and the page reloads with its query and fragment.  A host may change the heading and the link back to the map.  Keep the note about how long the browser stays unlocked in step with the cookie.
+
+## Protected Map
+
+Without `data-public-map`, `index.html` is a client for a protected host.  The host must authorize the document, modules, maps, images and report separately.  The client expects a fresh HTTP 204 at `/map/access`, JSON at `/map/map.json` and an explicitly requested JSON response at `/map/report` with a plain `text` field.  A login redirect or an HTML response fails closed.  Keep the existing publisher until real access, report parity, legacy links and rollback have all been verified.
+
+The host resolves case variants of each approved single-segment path with or without a trailing slash.  The legacy host alone sets the HTML element’s `data-legacy-root` to an approved slug.  Exit clears the report and canvas.  A history traversal or cached return checks access again before restoring the selected property.  Show All shows the whole property of the link that opened the map.  A link with `view=all` opens every property, and Show All then keeps to that.  Both keep the remaining URL parameters.
+
+The optional browser checks use an existing Playwright installation with Chromium.  Run `node --test tests/shared-viewer.browser.cjs` with Playwright available to Node.  They intercept all routes locally, exercise three fictional properties and deliver a delayed report while the selected property changes.  A rotated synthetic aerial checks opaque interiors, bright and dark features, holes and separated coverage.  The suite also exercises a public map with its entrances, a failed download followed by fresh access, compact controls, two-finger rotation and print layout.  It does not exercise a real access gate or physical phone.
 
 ## Open Tabs And Lock Maps
 
-Load `guard.js` as a plain script first in the head of every protected page, such as a report that the shared map only links to.  The shared map page doesn't load it, because a host may serve that page to anyone.  A host that protects the map as well adds the script there.  It needs a 204 from `/map/access` while the browser is unlocked and a lock link with the id `lockMaps`.  Serve it only to an unlocked browser.
+Load `guard.js` as a plain script first in the head of every protected page, such as a report that the shared map only links to.  A public map doesn't load it.  A host that protects the map as well adds the script there.  It needs a 204 from `/map/access` while the browser is unlocked and a lock link with the id `lockMaps`.  Serve it only to an unlocked browser.
 
-The guard covers a page until its first 204 and again when its tab goes to the background.  On return it asks for access and shows the same view only after a fresh 204.  A lock in one tab hides every other tab of the same origin at once, including a visible second window.  Those tabs open again only as a fresh page, even if the lock stalls on its way to the host.  A refusal reloads the same address, so the entry page keeps the query and fragment.  Without a connection or a working host the page stays hidden with a note, keeps its view in memory and asks again with growing pauses while it is visible.  If the browser blocks both local storage and broadcast channels, a visible window learns of a lock when it gets the focus.
+Keep the guard out of the PIN page and out of `locked.html`.  Let the lock address end the access and then redirect to `locked.html`, which tells the open reports and goes on to the root.  It asks `/map/access` first and tells nobody while the answer is still 204 or when another page has embedded it.  If somebody leaves it before that answer, the open reports ask for themselves.  A lock then reaches them even if somebody opened the address without a click on the link.
 
-The script sets `data-map-guard="ready"` on the HTML element once its listeners are in place.  A host can keep a page covered until then, so a script that fails to load leaves nothing on screen.  A hidden page also carries `data-map-hidden`.  Style neither attribute to show a page.  Covering a page changes neither its layout nor the computed `visibility` of its parts, so a page can still arrange itself meanwhile.  The guard only hides what is already open.  The host must still refuse every request after a lock.
+The guard covers a page until its first 204 and again when its tab goes to the background.  On return it asks for access and shows the same view only after a fresh 204.  A lock in one tab hides every other tab of the same origin at once, including a visible second window.  Those tabs open again only as a fresh page, even if the lock stalls on its way to the host.  A page that finds its access gone without a lock makes the others ask as well, and they stay open if the host still answers 204.  A refusal reloads the same address, so the entry page keeps the query and fragment.  Without a connection or a working host the page stays hidden with a note, keeps its view in memory and asks again with growing pauses while it is visible.  If the browser blocks both local storage and broadcast channels, a visible window learns of a lock when it gets the focus.
+
+The script sets `data-map-guard="ready"` on the HTML element once its listeners are in place.  A host can keep a page covered until then, for example with `html:not([data-map-guard=ready]) body { opacity: 0 !important }`, so a script that fails to load leaves nothing on screen.  A hidden page also carries `data-map-hidden`.  Style neither attribute to show a page.  Covering a page changes neither its layout nor the computed `visibility` of its parts, so a page can still arrange itself meanwhile.  The guard only hides what is already open.  The host must still refuse every request after a lock.
 
 Run `node --test tests/guard.browser.cjs` with Playwright 1.65 or later and its full Chromium available to Node.  The suite starts its own Chromium with a temporary profile, so that background tabs and side-by-side windows are real.  It uses made-up pages from a small server on this machine, and the browser can reach nothing else.  It does not cover a physical phone or a page restored by the browser’s own cache.
 
@@ -34,7 +59,11 @@ An unrotated WebP is drawn across its rectangle with its native alpha channel. 
 
 Supply a `Map` from approved package slugs to arrays of outline rings.  Project every vertex into the same metre grid once, with x increasing east and y increasing south.  Negative coordinates are valid.  Keep raster bounds independent of the fit and show a coverage gap beyond each image.
 
-Use `mapSelection(outlines, reportSlug, callbacks)` to hold the current selection.  Call `enter(location.pathname)` after the protected host resolves the request.  Only the legacy host should supply a second argument for its root slug.  Leave search and fragment data with the original link.  An unknown path throws and should show an unavailable view.  Use `select(slug)` for a property and `select(null)` for Show All.
+On a protected map, use `mapSelection(outlines, reportSlug, callbacks)` to hold the current selection.  Call `enter(location.pathname)` after the protected host resolves the request.  Only the legacy host should supply a second argument for its root slug.  Leave search and fragment data with the original link.  An unknown path throws and should show an unavailable view.  Use `select(slug)` for a property and `select(null)` for Show All.
+
+The scale bar uses feet up to a quarter mile and miles beyond.
+
+With the keyboard, arrow keys pan the map and Enter opens the notes inside the circle at its center.  A panel takes the focus when it opens.  Escape closes it and returns the focus.
 
 Fit closes temporary panels, reserves space for the tool buttons and follows viewport changes until the first manual move.  After moving, a change in viewport or caption height keeps the same map point at the center and the same scale.  North only resets rotation.  Print fits the selected property or all properties into the existing bitmap and scales it uniformly on paper.  Closing print preview restores the on-screen view.
 
@@ -42,7 +71,7 @@ Pass the current `target` to `fitView` with the unobscured rectangle in CSS pixe
 
 ## Reports And Access
 
-Keep report data, exports and report-specific scripts out of the initial page and shared layers.  Bind `openReport()` only to an explicit action on the report owner’s view.  The `load(signal)` callback must use the existing protected endpoint, honor cancellation and reject access failures.  Mount the result synchronously with `display(result)`.  Remove all report content and references with `clear()`.  On page exit, logout or access loss, call `select(null)` and discard the session.  The host must enforce access on each request, including direct downloads and byte ranges.
+Keep report data, exports and report-specific scripts out of the initial page and shared layers, on a public and a protected map alike.  On a protected map, bind `openReport()` only to an explicit action on the report owner’s view.  The `load(signal)` callback must use the existing protected endpoint, honor cancellation and reject access failures.  Mount the result synchronously with `display(result)`.  Remove all report content and references with `clear()`.  On page exit, logout or access loss, call `select(null)` and discard the session.  The host must enforce access on each request, including direct downloads and byte ranges.
 
 ## Pond Footprints
 

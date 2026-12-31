@@ -5,7 +5,7 @@
 // The link that locks the maps has the id lockMaps.
 (() => {
   'use strict';
-  const ACCESS = '/map/access', LINK = '#lockMaps', NAME = 'map-locked';
+  const ACCESS = '/map/access', LINK = '#lockMaps', NAME = 'map-locked', CHECK = 'map-check';
   const TIMEOUT = 8000, SLOWEST = 8000;
   const LOCKED = 'The maps were locked.\u00a0 Reload this page to open it again.';
   const root = document.documentElement;
@@ -26,13 +26,16 @@
 
   const background = () => document.visibilityState === 'hidden';
   let turn = 0, ended = false, opened = false, locking = false, printing = false, told = false;
-  let focused, channel;
+  const questions = new Set();
+  let focused, channel, sealed = [];
 
-  // Keep keys, search and screen readers out as well.
+  // Keep keys, search and screen readers out as well.  An open modal dialog
+  // doesn't follow the body around it, so it needs its own mark.
   function seal() {
     if (!document.body || document.body.inert) return;
     focused = document.activeElement;
-    document.body.inert = true;
+    sealed = [document.body, ...document.querySelectorAll('dialog[open]')].filter(part => !part.inert);
+    for (const part of sealed) part.inert = true;
   }
   function hide() {
     if ('mapHidden' in root.dataset) return;
@@ -45,17 +48,22 @@
     opened = true;
     delete root.dataset.mapHidden;
     note.remove();
-    if (document.body) document.body.inert = false;
+    for (const part of sealed) part.inert = false;
+    sealed = [];
     if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
     focused = undefined;
   }
+  // Drop what is still being asked.  Several locks in a row would otherwise pile
+  // up on a slow host and leave no connection for the next page.
   function leave() {
     ++turn;
+    for (const stop of questions) stop.abort();
     hide();
   }
 
   async function ask() {
     const stop = new AbortController();
+    questions.add(stop);
     const timer = setTimeout(() => stop.abort(),TIMEOUT);
     try {
       const { status } = await fetch(ACCESS,{
@@ -67,6 +75,7 @@
       return 'unknown';
     } finally {
       clearTimeout(timer);
+      questions.delete(stop);
     }
   }
 
@@ -80,11 +89,17 @@
       const answer = await ask();
       if (mine !== turn) return;
       if (answer === 'locked') {
+        // This page found out by itself, or its own lock has arrived and the reload
+        // may keep locked.html from telling a report opened since.  Let the others
+        // ask too.  The access may be back before they do, so this is not a lock.
+        if (locking || opened && !ended) tell(CHECK);
         // The same address brings up the entry page and keeps the saved view.
         // A host that serves the page but refuses access must not cause a loop.
         const [entry] = performance.getEntriesByType('navigation');
-        if (opened || ended || entry?.type !== 'reload') location.reload();
-        else note.textContent = LOCKED;
+        if (opened || ended || entry?.type !== 'reload') {
+          ended = true;
+          location.reload();
+        } else note.textContent = LOCKED;
         return;
       }
       if (answer === 'open' && !ended) {
@@ -107,24 +122,28 @@
   // Either way of telling the other tabs may be missing or blocked.
   try {
     channel = new BroadcastChannel(NAME);
-    channel.onmessage = locked;
+    channel.onmessage = event => { hear(event.data); };
     told = true;
   } catch { /* unsupported */ }
   try {
     localStorage.getItem(NAME);
     told = true;
   } catch { /* blocked */ }
-  function tell() {
-    try { localStorage.setItem(NAME,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
-    channel?.postMessage(NAME);
+  function tell(what) {
+    try { localStorage.setItem(NAME,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    channel?.postMessage(what);
+  }
+  function hear(what) {
+    if (what.startsWith(CHECK)) check();
+    else locked();
   }
   addEventListener('storage',event => {
-    if (event.key === NAME && event.newValue) locked();
+    if (event.key === NAME && event.newValue) hear(event.newValue);
   });
   for (const type of ['click','auxclick']) addEventListener(type,event => {
     if (event.button === 2 || !event.target.closest?.(LINK)) return;
     locking = true;
-    tell();
+    tell(NAME);
     locked();
   },true);
 
@@ -136,11 +155,7 @@
     printing = false;
     check();
   });
-  addEventListener('pagehide',() => {
-    // The host has answered the lock by now.  Reach a tab reopened meanwhile.
-    if (locking) tell();
-    leave();
-  });
+  addEventListener('pagehide',leave);
   addEventListener('pageshow',event => { if (event.persisted) check(); });
   addEventListener('online',() => { if ('mapHidden' in root.dataset) check(); });
   // Two windows can stay visible side by side.  Where no tab could have told
@@ -152,9 +167,14 @@
     if (!told || (await ask() !== 'open' && mine === turn)) check();
   });
 
-  // A lock may have come between this document and its script.  The body
-  // follows later, with whatever the page put the focus on.
+  // A lock may have come between this document and its script.
   check();
-  addEventListener('DOMContentLoaded',() => { if ('mapHidden' in root.dataset) seal(); });
+  // The body follows later.  Seal it as soon as it exists, because a page can
+  // take keys long before it has loaded.
+  new MutationObserver((_, observer) => {
+    if (!document.body) return;
+    observer.disconnect();
+    if ('mapHidden' in root.dataset) seal();
+  }).observe(root,{ childList: true });
   root.dataset.mapGuard = 'ready';
 })();

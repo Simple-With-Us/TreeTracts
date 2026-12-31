@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Report Locked · TreeTracts</title>
+  <script>
+  // The host leads here after it has ended the access, however its lock address
+  // was opened.  Tell every open report what guard.js listens for, then go on.
+  // This page alone locks nothing, so it tells nobody while the access lasts or
+  // from inside another page.
+  (async () => {
+    const name = 'map-locked';
+    let done = window !== top;
+    function tell(what) {
+      if (done) return;
+      done = true;
+      try { localStorage.setItem(name,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+      try { new BroadcastChannel(name).postMessage(what); } catch { /* unsupported */ }
+    }
+    // Somebody who leaves before the answer still lets the reports ask for themselves.
+    addEventListener('pagehide',() => { tell('map-check'); });
+    if (!done) {
+      try {
+        const { status } = await fetch('/map/access',{
+          cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(2000),
+        });
+        done ||= status === 204;
+      } catch { /* no answer, so better tell */ }
+      tell(name);
+    }
+    location.replace('/');
+  })();
+  </script>
+</head>
+<body>
+  <p>The report is locked.  <a href="/">Return to the map</a></p>
+</body>
+</html>

@@ -10,11 +10,12 @@
   <script type="module" src="/map/map.mjs"></script>
 </head>
 <body>
-  <p id="status" role="status">Checking access…</p>
+  <p id="status" role="status">Loading map…</p>
   <main hidden>
     <header>
-      <h1>TreeTracts</h1>
+      <h1>Property Map</h1>
       <nav aria-label="Property"></nav>
+      <button id="open" hidden>Open Report</button>
       <button id="info" aria-expanded="false" aria-controls="key">Map Key</button>
     </header>
     <section aria-label="Map layers" id="layers">
@@ -24,28 +25,36 @@
       <label><input type="checkbox" id="flow" checked> Flow</label>
       <label><input type="checkbox" id="lows"> Low Spots</label>
       <label><input type="checkbox" id="water" checked> Ponds</label>
-      <button id="open" hidden>Open Report</button>
+      <label id="parcel-layer" hidden><input type="checkbox" id="parcels">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><g id="parcel-mark" fill="none" stroke-linejoin="round">
+          <path stroke="#342847" stroke-width="4" d="M3 4 14 2.5 15.5 14 4.5 15.5Z M8.5 3.2 10 14.8"/>
+          <path stroke="#f1d8ff" stroke-width="1.6" d="M3 4 14 2.5 15.5 14 4.5 15.5Z M8.5 3.2 10 14.8"/>
+        </g></svg>
+        <span></span></label>
     </section>
     <div id="frame">
-      <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus."></canvas>
+      <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus.  Enter opens the notes at the center."></canvas>
+      <div id="aim" aria-hidden="true"></div>
       <div id="tools">
         <button id="north" aria-label="Face north"><span>↑</span>N</button>
         <button id="plus" aria-label="Zoom in">+</button>
         <button id="minus" aria-label="Zoom out">−</button>
         <button id="fit" aria-label="Fit selection">Fit</button>
       </div>
-      <aside id="key" hidden>
+      <aside id="key" tabindex="-1" aria-label="Map key" hidden>
         <button class="close" aria-label="Close map key">×</button>
         <h2>Reading The Map</h2>
         <p id="sources"></p>
-        <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates.</p>
+        <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  Hollow circles are historical records without mapped banks.  Tap a feature for dates, or move it into the circle with the arrow keys and press Enter.</p>
         <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
         <p><b>Gold areas</b> show modeled low ground.  Rust marks estimated elevations and violet marks unresolved terrain.  No pond depths or dry conditions are inferred.</p>
         <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
+        <p id="parcel-note" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><use href="#parcel-mark"/></svg> <b></b>: <span></span></p>
         <p id="credits"></p>
+        <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
       </aside>
-      <aside id="detail" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
-      <aside id="report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
+      <aside id="detail" tabindex="-1" aria-label="Details" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
+      <aside id="report" tabindex="-1" aria-label="Report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
       <output id="scale"></output>
     </div>
     <footer><strong id="selection"></strong><span id="caption"></span></footer>

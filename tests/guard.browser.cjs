@@ -23,26 +23,37 @@ const pages = {
     <dialog><p>Example details</p></dialog>
     <script>seen = getComputedStyle(document.querySelector('h1')).visibility;
       if (location.search === '?focus') document.querySelector('input').focus();</script></body></html>`,
+  // A host that keeps its page covered until the guard is ready.
+  sealed: `<!doctype html><html><head><script src="/map/guard.js"></script>
+    <style>html:not([data-map-guard=ready]) body { opacity: 0 !important; pointer-events: none }</style></head>
+    <body><h1>Example Report</h1></body></html>`,
   // The shared map with what a host adds when it protects the map too.
   map: viewer('index.html').replace('<head>','$&<script src="/map/guard.js"></script>')
     .replace('<h2>Reading The Map</h2>', link + '$&'),
+  // The same page as anyone gets it.  It only links to the report.
+  open: viewer('index.html').replace('<html ','<html data-public-map data-report-path="/report" ')
+    .replace('/_tt/logout','/lock'),
   entry: '<!doctype html><title>Entry</title><label>PIN <input id="pin"></label>',
   blank: '<!doctype html><style>html { background: #f4f6ed }</style>',
-  gone: '<!doctype html><script>location.replace("/report")</script>',
+  locked: viewer('locked.html').replaceAll("'/'","'/report'"),
+  // It arrives in two parts.
+  slow: ['<!doctype html><html><head><script src="/map/guard.js"></script></head><body><input aria-label="Search">',
+    '<p>Example figures</p></body></html>'],
 };
 const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','guard.js']
   .map(name => ['/map/' + name,viewer(name)]));
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript', js: 'text/javascript' };
 const map = {
   properties: { meadow: { title: 'Meadow', color: '#eebb35', rings: [[[0,0],[90,0],[90,120],[0,120]]] } },
+  entrances: [{ path: 'Orchard', property: 'meadow' }],
   reportOwner: 'meadow', rasters: [], features: [], ponds: [], sources: 'Fictional map', credits: 'Example',
   aerialLabel: 'Aerial', terrainLabel: 'Terrain', flowLabel: 'Flow', waterLabel: 'Water',
 };
 
 // `locked` is the host's state.  `access` answers one question, or cuts it off
-// with 0.  `lock` ends when the lock reaches the host.
+// with 0.  `lock` ends when the lock reaches the host, `page` when its page is sent.
 async function start(t, init) {
-  const host = { locked: false, asked: 0, errors: [], lock: async () => {},
+  const host = { locked: false, guard: true, rest: async () => {}, asked: 0, errors: [], lock: async () => {}, page: async () => {},
     access: async () => host.locked ? 401 : 204 };
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url,'http://localhost');
@@ -56,12 +67,23 @@ async function start(t, init) {
     if (pathname === '/lock') {
       await host.lock();
       host.locked = true;
-      return send(200,mime.html,pages.gone);
+      return response.writeHead(302,{ location: '/locked', connection: 'close' }).end();
     }
-    if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
+    if (pathname === '/locked') {
+      await host.page();
+      return send(200,mime.html,pages.locked);
+    }
+    if (pathname === '/Orchard') return send(200,mime.html,pages.open);
+    if (modules[pathname] && pathname !== '/map/guard.js') return send(200,mime[pathname.split('.').pop()],modules[pathname]);
     if (pathname === '/map/map.json') return send(200,'application/json',JSON.stringify(map));
-    if (modules[pathname]) return send(200,mime[pathname.split('.').pop()],modules[pathname]);
-    if (pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
+    if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
+    if (pathname === '/map/guard.js') return host.guard ? send(200,mime.js,modules[pathname]) : send(503,'text/plain');
+    if (pathname === '/slow') {
+      response.writeHead(200,{ 'content-type': mime.html, connection: 'close' }).write(pages.slow[0]);
+      await host.rest();
+      return response.end(pages.slow[1]);
+    }
+    if (pathname === '/sealed' || pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
     if (pathname === '/meadow') return send(200,mime.html,pages.map);
     return send(404,'text/plain');
   });
@@ -270,6 +292,25 @@ test('a stalled lock stays a lock until somebody opens a fresh page', async t =>
   assert.deepEqual(host.errors,[]);
 });
 
+test('a report opened while a lock stalls is told when the lock arrives', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const slow = gate(), last = gate();
+  host.lock = () => slow.wait;
+  host.page = () => last.wait;
+  await first.locator('#lockMaps').click({ noWaitAfter: true });
+  await next.getByText(/were locked/).waitFor();
+  await next.reload();
+  await uncovered(next);
+  // The first page hears that the access is gone before its next page is there.
+  slow.open();
+  await entry(first);
+  await entry(next);
+  last.open();
+  assert.deepEqual(host.errors,[]);
+});
+
 test('the lock link opened in a new tab locks the page it came from too', async t => {
   const { host, tab, opened } = await start(t);
   const page = await tab('/report?photo=2022');
@@ -288,6 +329,41 @@ test('the lock link opened in a new tab locks the page it came from too', async 
   assert.deepEqual(host.errors,[]);
 });
 
+for (const modifiers of [[],['ControlOrMeta']]) {
+  test(`the public map ${modifiers.length ? 'locks from a new tab' : 'locks'} and hides an open report before the host answers`, async t => {
+    const { host, tab, beside } = await start(t);
+    const page = await tab('/Orchard',false);
+    await page.locator('main').waitFor();
+    const report = await beside(page,'/report#tract=3');
+    assert.deepEqual([(await state(page)).front,(await state(report)).front],[true,true]);
+    const asked = host.asked, slow = gate();
+    host.lock = () => slow.wait;
+    await page.getByRole('button',{ name: 'Map Key' }).click();
+    await page.getByRole('link',{ name: 'Lock Report' }).click({ modifiers, noWaitAfter: true });
+    await report.getByText(/were locked/).waitFor();
+    await covered(report);
+    // The public page itself never asked for access.
+    assert.equal(asked,1);
+    slow.open();
+    await entry(report);
+    assert.equal(await path(report),'/report#tract=3');
+    // Whoever has no access still gets the map.
+    const again = await tab('/Orchard',false);
+    await again.locator('main').waitFor();
+    // The lock belongs to its click.  Leaving the map later locks nobody out.
+    host.locked = false;
+    await report.reload();
+    await uncovered(report);
+    const questions = host.asked;
+    await page.goto(again.url());
+    await page.locator('main').waitFor();
+    await new Promise(resolve => setTimeout(resolve,300));
+    assert.equal(host.asked,questions);
+    assert.equal(await report.evaluate(() => 'mapHidden' in document.documentElement.dataset),false);
+    assert.deepEqual(host.errors,[]);
+  });
+}
+
 test('a page is covered from the start until its first answer', async t => {
   const { host, tab } = await start(t);
   const answer = gate();
@@ -300,6 +376,20 @@ test('a page is covered from the start until its first answer', async t => {
   host.locked = true;
   answer.open();
   await entry(page);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page that waits for its guard shows nothing when the script never loads', async t => {
+  const { host, tab } = await start(t);
+  host.guard = false;
+  const page = await tab('/sealed',false);
+  await page.waitForLoadState();
+  const { shown, note } = await state(page);
+  assert.deepEqual([shown,note,host.asked],[0,undefined,0]);
+  host.guard = true;
+  await page.reload();
+  await uncovered(page);
+  assert((await state(page)).shown > 0);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -319,6 +409,8 @@ test('nothing on a covered page takes keys before the first yes', async t => {
   }),'BODY');
   answer.open();
   await uncovered(page);
+  // What the page asked for while it was covered is not made up for.
+  await page.keyboard.press('Tab');
   assert.equal(await active(),'INPUT');
   await page.keyboard.type('elm');
   assert.equal(await page.locator('input').inputValue(),'elm');
@@ -332,6 +424,184 @@ test('nothing on a covered page takes keys before the first yes', async t => {
   await when(back,() => document.visibilityState === 'hidden');
   await covered(back);
   assert.equal(await back.evaluate(() => document.body.inert),true);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page takes no keys while its second half is still on the way', async t => {
+  const { host, tab } = await start(t);
+  const rest = gate(), answer = gate();
+  host.rest = () => rest.wait;
+  host.access = async () => { await answer.wait; return 204; };
+  const page = await tab('/blank',false);
+  await page.evaluate(() => { setTimeout(() => { location = '/slow'; }); });
+  await when(page,() => location.pathname === '/slow' && document.querySelector('input'));
+  assert.deepEqual(await page.evaluate(() => [document.readyState,document.body.inert]),['loading',true]);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('oak');
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.tagName,document.querySelector('input').value]),['BODY','']);
+  await covered(page);
+  answer.open();
+  await uncovered(page);
+  assert.equal(await page.evaluate(() => document.readyState),'loading');
+  await page.locator('input').fill('elm');
+  rest.open();
+  await page.getByText('Example figures').waitFor();
+  assert.equal(await page.locator('input').inputValue(),'elm');
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a lock by its address, without a click, hides a visible report too', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const typed = await tab('/lock',false);
+  await entry(typed);
+  await hidden(next);
+  assert.equal((await state(next)).front,true);
+  await covered(next);
+  answer.open();
+  await entry(next);
+  assert.equal(await path(next),'/report#tract=3');
+  assert.deepEqual(host.errors,[]);
+});
+
+test('the page after a lock tells nobody while the access lasts', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const asked = host.asked;
+  await first.evaluate(() => { window.born = 'before'; });
+  const next = await beside(first,'/locked');
+  await uncovered(next);
+  assert.equal(await path(next),'/report');
+  await first.waitForTimeout(300);
+  await uncovered(first);
+  assert.equal(await first.evaluate(() => window.born),'before');
+  assert(host.asked >= asked+2);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('leaving the page after a lock early still lets a visible report ask', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const asked = host.asked;
+  const typed = await tab('/lock',false);
+  while (host.asked === asked) await typed.waitForTimeout(20);
+  await uncovered(next);
+  await typed.getByText('Return to the map').click();
+  await entry(typed);
+  await hidden(next);
+  answer.open();
+  await entry(next);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('the page after a lock goes on inside another page too, and tells nobody', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report');
+  await first.evaluate(() => { window.born = 'before'; });
+  await next.evaluate(() => {
+    document.body.append(Object.assign(document.createElement('iframe'),{ src: '/locked', name: 'inside' }));
+  });
+  await when(next,() => frames.inside?.location.pathname === '/report');
+  await first.waitForTimeout(300);
+  await uncovered(first);
+  assert.equal(await first.evaluate(() => window.born),'before');
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page that finds the access gone tells the others', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report');
+  host.locked = true;
+  await first.evaluate(() => { dispatchEvent(new Event('focus')); });
+  await entry(first);
+  await entry(next);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('access that ends without a lock and comes back leaves the other tabs usable', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const born = await next.evaluate(() => window.born);
+  const back = await tab('/report?photo=2022');
+  const kept = await back.evaluate(() => window.born);
+  await first.bringToFront();
+  await front(first);
+  await uncovered(first);
+  // Refused when the window gets the focus and when the page then checks.  After
+  // that the host answers 204 again.
+  const answers = [401,401];
+  host.access = async () => answers.shift() ?? 204;
+  await first.evaluate(() => { window.born = 'before'; dispatchEvent(new Event('focus')); });
+  await when(first,() => window.born !== 'before');
+  await uncovered(first);
+  await uncovered(next);
+  assert.equal(await next.evaluate(() => window.born),born);
+  await back.bringToFront();
+  await front(back);
+  await uncovered(back);
+  assert.equal(await back.evaluate(() => window.born),kept);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('reloading the page that was used to lock leaves a report opened since alone', async t => {
+  const { host, tab, opened } = await start(t);
+  const page = await tab('/report?photo=2022');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const next = opened();
+  await page.locator('#lockMaps').click({ modifiers: ['ControlOrMeta'] });
+  const other = await next;
+  await entry(other);
+  await other.bringToFront();
+  await front(other);
+  // Somebody enters the PIN there while the first page is still covered.
+  host.locked = false;
+  answer.open();
+  await other.goto(new URL('/report?photo=2023',page.url()).href);
+  await uncovered(other);
+  await page.bringToFront();
+  await page.getByText(/were locked/).waitFor();
+  await page.reload();
+  await uncovered(page);
+  await other.bringToFront();
+  await front(other);
+  await uncovered(other);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('an open dialog on a covered page takes no keys and gets them back', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab('/report');
+  await page.evaluate(() => {
+    const dialog = document.querySelector('dialog'), box = document.createElement('input');
+    box.id = 'inside';
+    dialog.append(box);
+    dialog.showModal();
+    box.focus();
+  });
+  await page.keyboard.type('oak');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return 204; };
+  await page.evaluate(() => { dispatchEvent(new PageTransitionEvent('pageshow',{ persisted: true })); });
+  await covered(page);
+  await page.keyboard.type('elm');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('fir');
+  const facts = () => page.evaluate(() => [document.querySelector('#inside').value,document.activeElement.id]);
+  assert.deepEqual(await facts(),['oak','']);
+  answer.open();
+  await uncovered(page);
+  assert.deepEqual(await facts(),['oak','inside']);
+  assert.equal(await page.evaluate(() => document.querySelector('dialog').matches(':modal')),true);
   assert.deepEqual(host.errors,[]);
 });
 
