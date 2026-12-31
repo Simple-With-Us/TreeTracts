@@ -381,6 +381,20 @@ test('keys open and close the notes and the map key, and a long name stays insid
   assert.equal(await info.getAttribute('aria-expanded'), 'false');
 });
 
+test('every property button and Show All stay in sight on a phone', async t => {
+  const names = { meadow: 'Meadow Farm', creek: 'Orchard Property', hill: 'Hilltop Property' };
+  const properties = Object.fromEntries(Object.entries(map.properties).map(([id, item]) => [id,{ ...item, title: names[id] }]));
+  const page = await fixturePage(t, { width: 320, height: 568 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: { ...map, properties } }));
+  await page.locator('main').waitFor();
+  for (const width of [320, 390, 430, 760]) {
+    await page.setViewportSize({ width, height: 700 });
+    const [room, needed, height] = await page.locator('nav').evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight]);
+    assert(needed <= room, `${needed} of ${room} pixels at ${width}`);
+    assert(height <= 44, `${height} pixels high at ${width}`);
+  }
+});
+
 test('print media exit restores the camera with early or missing afterprint and allows gestures', async t => {
   const screen = { width: 390, height: 844 };
   const page = await fixturePage(t,screen,(route, pathname) =>
