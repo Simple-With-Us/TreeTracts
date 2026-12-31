@@ -8,21 +8,25 @@ These modules handle local view state and drawing.  The current publisher and p
 
 The host resolves case variants of each approved single-segment path with or without a trailing slash.  The legacy host alone sets the HTML element’s `data-legacy-root` to an approved slug.  Exit clears the report and canvas.  A history traversal or cached return checks access again before restoring the selected property.  Show All uses `view=all` and keeps the remaining URL parameters.
 
-The optional browser checks use an existing Playwright installation with Chromium.  Run `node --test tests/shared-viewer.browser.cjs` with Playwright available to Node.  They intercept all routes locally, exercise three fictional properties and deliver a delayed report while the selected property changes.  A rotated synthetic aerial checks opaque interiors, holes and separated coverage.  These tests do not exercise a real access gate.
+The optional browser checks use an existing Playwright installation with Chromium.  Run `node --test tests/shared-viewer.browser.cjs` with Playwright available to Node.  They intercept all routes locally, exercise three fictional properties and deliver a delayed report while the selected property changes.  A rotated synthetic aerial checks opaque interiors, bright and dark features, holes and separated coverage.  The suite also exercises a failed download followed by fresh access, compact controls, two-finger rotation and print layout.  It does not exercise a real access gate or physical phone.
 
 ## Map Inputs
 
-The browser fixture illustrates the property dictionary, report owner and source captions.  Each property has one or more rings, contours as elevation and polyline pairs, downstream paths as size, uncertainty flag and polyline triples, and optional low areas.  Exterior drainage is a separate model clipped outside the property.  The display margin is 75 metres.  Estimated and unresolved cells use horizontal runs of x, y and length.
+The browser fixture illustrates the property dictionary, report owner and source captions.  The browser validates the map before loading imagery and checks report text before displaying it.  A property needs a title, a six-digit hex color and at least one outline ring.  Omitted layer collections default to empty arrays.  Contours use elevation and polyline pairs, and downstream paths use size, uncertainty flag and polyline triples.  Exterior drainage is a separate model clipped outside the property.  The display margin is 75 metres.  Estimated and unresolved cells use horizontal runs of x, y and length.
+
+Supply separate `aerialLabel`, `terrainLabel` and `waterLabel` captions.  Use `contourLabel`, `flowLabel` and `lowsLabel` for their own dated sources or qualifications.  Keep flow estimates out of the terrain caption so that switching off flow also removes its label.
 
 The map draws raster entries in order.  An entry supplies a same-origin filename and a rectangle in map metres.  A rotated aerial instead supplies a null rectangle and a grid with pixel dimensions, a six-number canvas affine matrix from pixel edges to map metres, and valid spans of row, inclusive start and exclusive end.  Derive coverage before lossy encoding.  Preserve isolated bright features when distinguishing edge padding from buildings.  Keep all real inputs, manifests and test captures outside Git.
 
-An unrotated WebP is drawn across its rectangle with its native alpha channel.  Use that form only for a complete base or an image with transparent gaps already encoded.  For opaque padding over another aerial, supply a grid even when the rotation is zero.  The renderer combines the spans into outlines before clipping to avoid blending adjacent rows.
+An unrotated WebP is drawn across its rectangle with its native alpha channel.  Use that form only for a complete base or an image with transparent gaps already encoded.  Where opaque padding would cover terrain or another aerial, supply a grid even when the rotation is zero.  Verify the edge against real dark and bright features and the exposed layer underneath.  The renderer combines the spans into outlines before clipping to avoid blending adjacent rows.
 
 ## Entrances And Navigation
 
 Supply a `Map` from approved package slugs to arrays of outline rings.  Project every vertex into the same metre grid once, with x increasing east and y increasing south.  Negative coordinates are valid.  Keep raster bounds independent of the fit and show a coverage gap beyond each image.
 
 Use `mapSelection(outlines, reportSlug, callbacks)` to hold the current selection.  Call `enter(location.pathname)` after the protected host resolves the request.  Only the legacy host should supply a second argument for its root slug.  Leave search and fragment data with the original link.  An unknown path throws and should show an unavailable view.  Use `select(slug)` for a property and `select(null)` for Show All.
+
+Fit closes temporary panels, reserves space for the tool buttons and follows viewport changes until the first manual move.  After moving, a change in viewport or caption height keeps the same map point at the center and the same scale.  North only resets rotation.  Print fits the selected property or all properties into the existing bitmap and scales it uniformly on paper.  Closing print preview restores the on-screen view.
 
 Pass the current `target` to `fitView` with the unobscured rectangle in CSS pixels and angle in radians.  Draw every common layer in that view.  Use `moveView` with the old and new pointer centers, the combined fit’s minimum scale and any relative zoom or turn.  Panning changes the camera only.
 

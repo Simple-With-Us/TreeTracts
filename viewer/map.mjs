@@ -1,4 +1,4 @@
-import { fitView, moveView, mapSelection, resolveView } from './shared-map.mjs';
+import { fitView, moveView, mapSelection, resolveView, parseResponse } from './shared-map.mjs';
 import { renderer } from './render.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -8,6 +8,7 @@ const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
 let model, selection, paint, outlines, view, hit, loaded;
 let epoch = 0, pending, frame, minimum, tap;
+let viewSize, autoFit = true, printing = false;
 const legacy = document.documentElement.dataset.legacyRoot;
 const options = { cache: 'no-store', credentials: 'same-origin', redirect: 'error' };
 
@@ -16,7 +17,7 @@ async function read(name, signal) {
   if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/json') {
     throw new Error('Map unavailable');
   }
-  return response.json();
+  return parseResponse(name, await response.json());
 }
 
 function clearReport() {
@@ -41,16 +42,20 @@ function conceal() {
   main.hidden = true;
   status.hidden = false;
   status.textContent = 'Checking access…';
-  hit = view = undefined;
+  hit = view = viewSize = undefined;
+  printing = false;
   canvas.width = canvas.height = 0;
   document.title = 'Property Map · TreeTracts';
 }
 
+function layers() {
+  return Object.fromEntries(inputs.map(input => [input.id, input.checked]));
+}
 function redraw() {
-  if (!view || main.hidden) return;
+  if (!view || main.hidden || printing) return;
   const { width, height } = viewport();
   if (!width || !height) return;
-  hit = paint(view, Object.fromEntries(inputs.map(input => [input.id, input.checked])), width, height);
+  hit = paint(view, layers(), width, height);
   $('#north span').style.transform = 'rotate(' + view.angle + 'rad)';
   const base = 10 ** Math.floor(Math.log10(85 / view.scale));
   const meters = [5,2,1].map(n => n*base).find(n => n*view.scale <= 85) ?? base;
@@ -61,13 +66,32 @@ function schedule() {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(redraw);
 }
-function fit(angle = 0) {
-  if (main.hidden) return;
+// Keep a moved map anchored under the center, even when only a caption wraps.
+// The initial selection and an explicit Fit still use the full available area.
+function resize() {
+  if (main.hidden || printing) return;
   const size = viewport();
   if (!size.width || !size.height) return;
-  minimum = fitView(outlines,null,size).scale;
-  view = fitView(outlines,selection.target,size,angle);
+  // Keep the entire canvas for painting.  Fit ends at the left of the tools.
+  const available = { ...size, width: Math.max(1, $('#tools').offsetLeft) };
+  minimum = fitView(outlines,null,available).scale;
+  if (autoFit || !view || !viewSize) {
+    view = fitView(outlines,selection.target,available);
+  } else {
+    view = {
+      ...view,
+      ox: view.ox + (size.width - viewSize.width)/2,
+      oy: view.oy + (size.height - viewSize.height)/2,
+    };
+  }
+  viewSize = size;
   redraw();
+}
+function fit() {
+  // A transient panel can cover essentially the whole map on a phone.
+  dismiss();
+  autoFit = true;
+  resize();
 }
 function show() {
   const target = selection.target;
@@ -96,10 +120,13 @@ function choose(slug) {
   show();
 }
 function captions() {
-  const values = [];
-  if ($('#photo').checked) values.push(model.aerialLabel);
-  if (['relief','contour','flow','lows'].some(id => $('#'+id).checked)) values.push(model.terrainLabel);
-  if ($('#water').checked && !$('#photo').checked) values.push(model.waterLabel);
+  const active = layers(), values = [];
+  if (active.photo) values.push(model.aerialLabel);
+  if (active.relief) values.push(model.terrainLabel);
+  if (active.contour) values.push(model.contourLabel ?? 'Contours (ft)');
+  if (active.flow) values.push(model.flowLabel ?? 'Estimated flow');
+  if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
+  if (active.water) values.push(model.waterLabel);
   $('#caption').textContent = values.join(' · ') || 'Property outlines';
 }
 
@@ -110,7 +137,6 @@ async function prepare() {
   const state = mapSelection(shapes,data.reportOwner,{
     load: signal => read('report',signal),
     display(result) {
-      if (typeof result.text !== 'string') throw new Error('Invalid report');
       $('#report div').textContent = result.text;
       $('#report').hidden = false;
     },
@@ -142,7 +168,11 @@ async function enter() {
     const access = await fetch('/map/access',{ ...options, signal: pending.signal });
     if (ticket !== epoch) return;
     if (access.status !== 204) throw new Error('Locked');
-    await (loaded ??= prepare());
+    // Share an in-flight load, but never cache a failed map across a return.
+    await (loaded ??= prepare().catch(error => {
+      loaded = undefined;
+      throw error;
+    }));
     if (ticket !== epoch) return;
     const slug = resolveView(location.pathname,outlines,legacy);
     selection.select(new URL(location.href).searchParams.get('view') === 'all' ? null : slug);
@@ -172,13 +202,16 @@ $('#info').onclick = () => {
   $('#info').setAttribute('aria-expanded',String(open));
 };
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
-for (const input of inputs) input.onchange = () => { dismiss(); captions(); redraw(); };
+for (const input of inputs) input.onchange = () => { dismiss(); captions(); resize(); };
 $('#fit').onclick = () => fit();
-$('#north').onclick = () => fit();
+$('#north').onclick = () => {
+  if (view && view.angle) move(center(),center(),1,-view.angle);
+};
 function center() { return [canvas.clientWidth/2, canvas.clientHeight/2]; }
 function move(from, to, factor = 1, turn = 0) {
-  if (!view) return;
-  view = moveView(view,from,to,minimum,{factor,turn});
+  if (!view || printing) return;
+  autoFit = false;
+  view = moveView(view,from,to,Math.min(minimum,view.scale),{factor,turn});
   schedule();
 }
 function zoom(factor, point = center()) { move(point,point,factor); }
@@ -236,9 +269,20 @@ canvas.onpointerup = e => {
   }
   $('#detail').hidden = !notes.length;
 };
-new ResizeObserver(() => fit(view?.angle)).observe(canvas);
-window.addEventListener('beforeprint', () => fit());
-window.addEventListener('afterprint', () => fit());
+new ResizeObserver(resize).observe(canvas);
+// Page layout can change after beforeprint.  Fit the selected property into
+// the bitmap once, then let print CSS scale it uniformly without moving view.
+window.addEventListener('beforeprint', () => {
+  if (main.hidden || !view || printing) return;
+  const size = viewport();
+  if (!size.width || !size.height) return;
+  printing = true;
+  paint(fitView(outlines,selection.target,size), layers(), size.width, size.height);
+});
+window.addEventListener('afterprint', () => {
+  printing = false;
+  resize();
+});
 window.addEventListener('popstate',enter);
 window.addEventListener('pagehide',conceal);
 window.addEventListener('pageshow',event => { if (event.persisted) enter(); });

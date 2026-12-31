@@ -2,6 +2,77 @@
 // Treat a route as a camera choice only.  Server authorization applies to every asset.
 const segment = /^\/([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)\/?$/;
 
+// These native browser modules have no package loader.  Check decoded JSON
+// before constructing paths, requesting raster assets or displaying a report.
+function requireShape(ok) {
+  if (!ok) throw new TypeError('Invalid map response');
+}
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const text = value => typeof value === 'string' && value.trim().length > 0;
+const numbers = (value, n) => Array.isArray(value) && value.length === n && value.every(Number.isFinite);
+const line = (value, min) => Array.isArray(value) && value.length >= min && value.every(p => numbers(p, 2));
+const flow = r => Array.isArray(r) && r.length === 3 && Number.isFinite(r[0]) &&
+  r[0] >= 0 && typeof r[1] === 'boolean' && line(r[2], 2);
+
+function collection(item, key, valid) {
+  const rows = item[key] ?? [];
+  requireShape(Array.isArray(rows) && rows.every(valid));
+  return rows;
+}
+
+function validRaster(row) {
+  if (!Array.isArray(row) || !text(row[0]) || !/^[a-z0-9-]+\.(jpg|webp|png)$/.test(row[0])) return false;
+  const [, bounds, grid] = row;
+  if (row.length === 2) return numbers(bounds, 4) && bounds[2] > 0 && bounds[3] > 0;
+  if (row.length !== 3 || bounds !== null || !record(grid)) return false;
+  const { width, height, matrix, spans } = grid;
+  return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0 &&
+    numbers(matrix, 6) && matrix[0]*matrix[3] !== matrix[1]*matrix[2] &&
+    Array.isArray(spans) && spans.length > 0 && spans.every(s =>
+      numbers(s, 3) && s.every(Number.isInteger) && s[0] >= 0 && s[0] < height &&
+      s[1] >= 0 && s[1] < s[2] && s[2] <= width);
+}
+
+export function parseResponse(name, body) {
+  requireShape(record(body));
+  if (name === 'report') {
+    requireShape(typeof body.text === 'string');
+    return { text: body.text };
+  }
+  requireShape(name === 'map.json' && record(body.properties) && text(body.reportOwner) &&
+    Object.hasOwn(body.properties, body.reportOwner));
+  for (const key of ['credits', 'sources', 'aerialLabel', 'terrainLabel', 'waterLabel']) {
+    requireShape(text(body[key]));
+  }
+  for (const key of ['contourLabel', 'flowLabel', 'lowsLabel']) {
+    requireShape(body[key] == null || text(body[key]));
+  }
+  const properties = Object.fromEntries(Object.entries(body.properties).map(([id, item]) => {
+    requireShape(/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) && record(item) && text(item.title) &&
+      text(item.color) && /^#[0-9a-f]{6}$/i.test(item.color) && Array.isArray(item.rings) &&
+      item.rings.length > 0 && item.rings.every(r => line(r, 3)));
+    const run = r => numbers(r, 3) && r[2] > 0;
+    return [id, {
+      ...item,
+      contours: collection(item, 'contours', r => Array.isArray(r) && r.length === 2 &&
+        Number.isFinite(r[0]) && line(r[1], 2)),
+      flow: collection(item, 'flow', flow),
+      outside: collection(item, 'outside', flow),
+      lows: collection(item, 'lows', r => line(r, 3)),
+      estimates: collection(item, 'estimates', run),
+      uncertain: collection(item, 'uncertain', run),
+    }];
+  }));
+  const ponds = collection(body, 'ponds', p => record(p) && text(p.id) && text(p.note) &&
+    ['observed_water', 'uncertain_water'].includes(p.kind) && line(p.ring, 3));
+  requireShape(new Set(ponds.map(p => p.id)).size === ponds.length);
+  return {
+    ...body, properties, ponds,
+    features: collection(body, 'features', f => record(f) && text(f.kind) && text(f.note) && line(f.ring, 1)),
+    rasters: collection(body, 'rasters', validRaster),
+  };
+}
+
 export function resolveView(pathname, outlines, legacyRoot = null) {
   // Pass location.pathname separately so old photo keys and fragments stay intact.
   if (typeof pathname !== 'string') throw new TypeError('Expected a pathname');

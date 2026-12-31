@@ -176,15 +176,15 @@ function prepare(item) {
   return {
     ...item, bounds: box(item.rings.flat()), mask: coverage(item.rings, 75),
     borders: item.rings.map(r => path(r, true)),
-    contours: item.contours.map(([z, p]) => ({ z, ...shape(p) })),
-    flow: item.flow.map(([size, warn, p]) => ({ size, warn, ...shape(p) })),
+    contours: (item.contours ?? []).map(([z, p]) => ({ z, ...shape(p) })),
+    flow: (item.flow ?? []).map(([size, warn, p]) => ({ size, warn, ...shape(p) })),
     outside: (item.outside ?? []).map(([,warn,p]) => ({ size: 0, warn, ...shape(p) })),
-    lows: item.lows.map(p => path(p, true)),
+    lows: (item.lows ?? []).map(p => path(p, true)),
   };
 }
 
 export async function renderer(canvas, data) {
-  const images = await Promise.all(data.rasters.map(async ([name, bounds, grid]) => {
+  const images = await Promise.all((data.rasters ?? []).map(async ([name, bounds, grid]) => {
     if (!/^[a-z0-9-]+\.(jpg|webp|png)$/.test(name)) throw new Error('Invalid map asset');
     const img = new Image();
     img.src = '/map/' + name;
@@ -194,6 +194,27 @@ export async function renderer(canvas, data) {
     return { name, draw, aerial: Boolean(grid) || name.endsWith('.webp') };
   }));
   const items = Object.values(data.properties).map(prepare);
+  if (items.length) {
+    // One fixed extent contains every 75 m coverage buffer, including its edge.
+    const [left, top, right, bottom] = box(items.flatMap(item => [
+      item.bounds.slice(0,2), item.bounds.slice(2),
+    ]));
+    for (const item of items) {
+      const [x0, y0, x1, y1] = item.bounds;
+      item.coverageBounds = [x0-75, y0-75, x1+75, y1+75];
+      item.exclusions = item.borders.map((border, i) => {
+        const outside = new Path2D();
+        outside.rect(left-76, top-76, right-left+152, bottom-top+152);
+        outside.addPath(border);
+        return { bounds: box(item.rings[i]), outside };
+      });
+    }
+    for (const item of items) {
+      item.neighborExclusions = items.filter(neighbor => neighbor !== item)
+        .flatMap(neighbor => neighbor.exclusions)
+        .filter(({ bounds }) => visible(bounds,item.coverageBounds));
+    }
+  }
   const g = canvas.getContext('2d');
 
   return function paint(view, layers, width, height) {
@@ -229,19 +250,17 @@ export async function renderer(canvas, data) {
       }
     }
     for (const item of items) {
+      if (!(layers.relief || layers.flow || layers.contour || layers.lows) ||
+          !visible(item.coverageBounds,ground)) continue;
       g.save();
       g.clip(item.mask);
       // A local model takes precedence inside its own parcel.  Never join
       // external paths onto the ends of the photo-edited drainage network.
       function exclude(parcels) {
-        for (const p of parcels) {
-          const outside = new Path2D();
-          outside.rect(ground[0],ground[1],ground[2]-ground[0],ground[3]-ground[1]);
-          outside.addPath(p);
-          g.clip(outside,'evenodd');
-        }
+        // Intersect complements separately so overlapping rings stay excluded.
+        for (const { outside } of parcels) g.clip(outside,'evenodd');
       }
-      for (const neighbor of items) if (neighbor !== item) exclude(neighbor.borders);
+      exclude(item.neighborExclusions);
       if (layers.contour) for (const { z, bounds, line, points } of item.contours) {
         const major = z % 10 === 0;
         if (!visible(bounds,ground) || (!major && s < .45)) continue;
@@ -264,7 +283,7 @@ export async function renderer(canvas, data) {
       }
       if (layers.flow) {
         flow(item.flow,false);
-        if (item.outside.length) { exclude(item.borders); flow(item.outside,true); }
+        if (item.outside.length) { exclude(item.exclusions); flow(item.outside,true); }
       }
       g.restore();
     }
@@ -272,10 +291,10 @@ export async function renderer(canvas, data) {
       stroke(border,'#162b29eb',4.4); stroke(border,color,2.4);
     }
     g.restore();
-    const ponds = pondLayer(view,layers.water ? data.ponds : []);
+    const ponds = pondLayer(view,layers.water ? data.ponds ?? [] : []);
     ponds.draw(g);
     const targets = [];
-    for (const { kind, ring, note } of data.features) {
+    for (const { kind, ring, note } of data.features ?? []) {
       if (!(kind === 'historical' ? layers.water : kind === 'dry_low_modeled' ? layers.lows : layers.flow)) continue;
       const points = ring.map(p => toScreen(view,p));
       const [x0,y0,x1,y1] = box(points), x = (x0+x1)/2, y = (y0+y1)/2;

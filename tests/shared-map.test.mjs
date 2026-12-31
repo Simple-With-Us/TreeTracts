@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pondLayer } from '../viewer/ponds.mjs';
 import {
-  fitView, mapSelection, moveView, resolveView, toGround, toScreen,
+  fitView, mapSelection, moveView, parseResponse, resolveView, toGround, toScreen,
 } from '../viewer/shared-map.mjs';
 
 const rectangle = (x, y, w, h) => [[x,y], [x+w,y], [x+w,y+h], [x,y+h], [x,y]];
@@ -15,6 +15,34 @@ const outlines = new Map([
 function near(a, b) {
   assert.ok(Math.abs(a - b) < 1e-8, String(a) + ' differs from ' + b);
 }
+
+test('response validation normalizes absent layers and rejects malformed geometry or reports', () => {
+  const parcel = { title: 'Meadow', color: '#117733', rings: [rectangle(-10, -5, 50, 20)] };
+  const input = {
+    properties: { meadow: parcel }, reportOwner: 'meadow', credits: 'Example', sources: 'Example',
+    aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water',
+  };
+  const read = overrides => parseResponse('map.json', { ...input, ...overrides });
+  const data = read();
+  for (const key of ['ponds','features','rasters']) assert.deepEqual(data[key], []);
+  for (const key of ['contours','flow','lows','outside','estimates','uncertain']) {
+    assert.deepEqual(data.properties.meadow[key], []);
+    assert.throws(() => read({ properties: { meadow: { ...parcel, [key]: [{}] } } }));
+  }
+  const grid = {width:8,height:4,matrix:[1,0,0,1,-1,0],spans:[[3,1,8]]};
+  const rasters = [['tile.webp',null,grid]];
+  assert.deepEqual(read({rasters}).rasters, rasters);
+  for (const invalid of [
+    { reportOwner: 'constructor' }, { properties: {} }, { flowLabel: 4 },
+    { properties: { meadow: { ...parcel, rings: [[[0,0],[1,1],[0,Infinity]]] } } },
+    { rasters: [['../tile.png',[0,0,1,1]]] }, { rasters: [['tile.png',[0,0,0,1]]] },
+    { rasters: [['tile.webp',null,{...grid,spans:[[4,0,8]]}]] },
+    { features: [{kind:'portal',ring:[],note:'Note'}] }, { ponds: [{}] },
+  ]) assert.throws(() => read(invalid));
+  assert.throws(() => parseResponse('report', { text: [] }));
+  assert.throws(() => parseResponse('unknown', input));
+  assert.deepEqual(parseResponse('report', { text: 'Example', other: 1 }), { text: 'Example' });
+});
 
 test('entry paths preserve the original URL and only select catalogued properties', () => {
   for (const slug of outlines.keys()) {

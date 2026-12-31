@@ -20,7 +20,7 @@ const map = {
   },
   reportOwner: 'meadow', rasters: [], features: [], ponds: [],
   sources: 'Fictional map', credits: 'Example', aerialLabel: 'Aerial example',
-  terrainLabel: 'Modeled paths', waterLabel: 'Example shorelines',
+  terrainLabel: 'Example terrain', flowLabel: 'Estimated flow', waterLabel: 'Example shorelines',
 };
 const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs']
   .map(name => [name,readFileSync(join(__dirname,'..','viewer',name))]));
@@ -103,6 +103,8 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
     c.width = 1024; c.height = 768;
     const g = c.getContext('2d');
     g.fillStyle = '#172215'; g.fillRect(0,0,c.width,c.height);
+    g.fillStyle = '#fff'; g.fillRect(90,90,20,20);
+    g.fillStyle = '#030603'; g.fillRect(190,90,20,20);
     return c.toDataURL();
   });
   await page.route('**/*', route => {
@@ -149,9 +151,209 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
         if (alpha !== 0) leaked++;
       }
     }
-    return { valid, missing, blended, leaked };
+    const color = x => {
+      const {x: u, y: v} = new DOMMatrix(matrix).transformPoint({x,y:100});
+      const i = 4*(Math.floor(v)*c.width+Math.floor(u));
+      return [...pixels.slice(i,i+4)];
+    };
+    return { valid, missing, blended, leaked, bright:color(100), dark:color(200) };
   });
   assert(result.valid > 400000 && result.missing > 10000);
   assert.equal(result.leaked,0);
   assert.equal(result.blended,0);
+  assert.deepEqual(result.bright,[255,255,255,255]);
+  assert.deepEqual(result.dark,[3,6,3,255]);
+  // Two overlapping neighbors must exclude their intersection as well as
+  // their individual interiors.  Omitting all their optional layers is valid.
+  const clipping = await page.evaluate(async () => {
+    const { renderer } = await import('/map/render.mjs');
+    const c = document.querySelector('canvas'), g = c.getContext('2d');
+    const ring = (a,b) => [[a,10],[b,10],[b,110],[a,110]];
+    const parcel = (a,b) => ({color:'#114433',rings:[ring(a,b)]});
+    const draw = await renderer(c,{ properties:{
+      west: { ...parcel(10,100), lows:[ring(10,170)], outside:[[1,false,[[15,85],[165,85]]]] },
+      first: parcel(60,120), second: parcel(90,140),
+    } });
+    const view = {scale:1,angle:0,ox:0,oy:0};
+    const samples = (x,y,w=1) => g.getImageData(x,y,w,1).data.some((v,i) => i%4===3 && v>0);
+    const row = () => [35,75,95,115,130,155].map(x => samples(x,50));
+    draw(view,{lows:true,water:true},200,120);
+    const lows = row();
+    draw(view,{flow:true},200,120);
+    const outside = [samples(20,85,30),samples(145,85,20)];
+    draw(view,{},200,120);
+    return {lows,outside,empty:row()};
+  });
+  assert.deepEqual(clipping.lows,[true,false,false,false,false,true]);
+  assert.deepEqual(clipping.outside,[false,true]);
+  assert.deepEqual(clipping.empty,Array(6).fill(false));
+});
+
+async function fixturePage(t, viewport, serveMap) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== 'https://map.invalid') return route.abort();
+    if (pathname === '/map/access' || pathname === '/map/map.json') return serveMap(route, pathname);
+    const key = pathname === '/meadow' ? 'index.html' : pathname.slice(5);
+    if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+    return route.abort();
+  });
+  await page.goto('https://map.invalid/meadow');
+  return page;
+}
+
+test('a kept page retries a rejected map only after a fresh access grant', async t => {
+  const requests = [];
+  let grants = 0, maps = 0;
+  const page = await fixturePage(t, { width: 390, height: 844 }, (route, pathname) => {
+    requests.push(pathname);
+    if (pathname === '/map/access') return route.fulfill({ status: ++grants === 2 ? 403 : 204 });
+    if (++maps === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: map });
+  });
+  const unavailable = page.getByText(/Map unavailable/);
+  const restore = () => page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await unavailable.waitFor();
+  await restore();
+  await unavailable.waitFor();
+  assert.equal(await page.locator('main').isVisible(), false);
+  assert.equal(maps, 1);
+  await restore();
+  await page.locator('#selection').waitFor();
+  assert.equal(await page.locator('#selection').textContent(), 'Meadow');
+  assert.deepEqual(requests, ['/map/access', '/map/map.json', '/map/access', '/map/access', '/map/map.json']);
+});
+
+test('compact controls and contour captions leave the camera usable through resize and north reset', async t => {
+  const data = {
+    ...map,
+    properties: {
+      ...map.properties,
+      hill: { ...map.properties.hill, rings: [[[130,48],[160,48],[160,72],[130,72]]] },
+    },
+    terrainLabel: '2017 terrain', flowLabel: 'Estimated flow', contourLabel: 'Contours',
+  };
+  const page = await fixturePage(t, { width: 320, height: 440 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: data }));
+  await page.locator('main').waitFor();
+  const layout = await page.evaluate(() => {
+    const root = document.documentElement;
+    const labels = [...document.querySelectorAll('header button, #layers label, #layers button, footer > *')]
+      .filter(el => el.getClientRects().length).map(el => {
+        const r = el.getBoundingClientRect(), p = el.parentElement.getBoundingClientRect();
+        return { left:Math.max(p.left,r.left), right:Math.min(p.right,r.right), top:r.top, bottom:r.bottom };
+      }).filter(r => r.right > r.left);
+    const overlaps = labels.some((a, i) => labels.slice(i + 1).some(b =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    return { width: root.scrollWidth, height: root.scrollHeight, overlaps };
+  });
+  assert.deepEqual(layout, { width: 320, height: 440, overlaps: false });
+  for (const id of ['photo', 'relief', 'flow', 'lows', 'water']) await page.locator('#' + id).uncheck();
+  await page.locator('#contour').check();
+  const caption = await page.locator('#caption').textContent();
+  assert.match(caption, /Contours/i);
+  assert.doesNotMatch(caption, /flow|drainage/i);
+
+  const canvas = page.locator('canvas');
+  const marker = () => canvas.evaluate(async c => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // Measure the opaque pink outline of the small interior parcel in canvas pixels.
+    const { width, height } = c;
+    const pixels = c.getContext('2d').getImageData(0, 0, width, height).data;
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = 4 * (y * width + x);
+      if (pixels[i] !== 250 || pixels[i + 1] !== 128 || pixels[i + 2] !== 144 || pixels[i + 3] !== 255) continue;
+      left = Math.min(left,x); top = Math.min(top,y); right = Math.max(right,x); bottom = Math.max(bottom,y);
+    }
+    return {
+      canvasHeight: height, width: right - left, height: bottom - top,
+      x: (left + right - width) / 2, y: (top + bottom - height) / 2,
+    };
+  });
+  const near = (actual, expected) => assert(Math.abs(actual - expected) <= 2, `${actual} differs from ${expected}`);
+  const fitted = await marker();
+  const toolsLeft = await page.locator('#tools').evaluate(el => el.offsetLeft);
+  near(fitted.x, (toolsLeft - 320) / 2);
+  await page.getByRole('button', { name: 'Map Key' }).click();
+  await page.getByRole('button', { name: 'Fit selection' }).click();
+  assert.equal(await page.locator('#key').isVisible(), false);
+  const center = async () => {
+    const bounds = await canvas.boundingBox();
+    return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  };
+  assert(fitted.width > 0);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  const { x, y } = await center();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 22, y + 18);
+  await page.mouse.up();
+  const moved = await marker();
+  assert(moved.width > 1.4 * fitted.width);
+  near(moved.x - fitted.x * 1.6, 22);
+  near(moved.y - fitted.y * 1.6, 18);
+
+  await page.setViewportSize({ width: 320, height: 600 });
+  const resized = await marker();
+  assert(resized.canvasHeight > moved.canvasHeight);
+  for (const key of ['width', 'height', 'x', 'y']) near(resized[key], moved[key]);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  const anchor = await center();
+  const touch = (type, dx, dy) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [
+      { id: 1, x: anchor.x - dx, y: anchor.y - dy },
+      { id: 2, x: anchor.x + dx, y: anchor.y + dy },
+    ],
+  });
+  const angle = () => page.locator('#north span').evaluate(el => {
+    const transform = getComputedStyle(el).transform;
+    return transform === 'none' ? 0 : new DOMMatrix(transform).b;
+  });
+  await touch('touchStart', 30, 0);
+  await touch('touchMove', 24, 18);
+  await touch('touchEnd');
+  await marker();
+  assert(Math.abs(await angle()) > 0.1);
+  await page.getByRole('button', { name: 'Face north' }).click();
+  const north = await marker();
+  assert.equal(await angle(), 0);
+  near(north.width, resized.width);
+  near(north.height, resized.height);
+  near(north.x, resized.x);
+  near(north.y, resized.y);
+});
+
+test('print layout keeps the bitmap aspect and restores screen zoom', async t => {
+  const screen = { width: 390, height: 844 };
+  const page = await fixturePage(t,screen,(route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: map }));
+  await page.locator('main').waitFor();
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  const measure = () => page.locator('canvas').evaluate(async c => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const r = c.getBoundingClientRect();
+    return { aspect: r.width/r.height, bitmap: c.width/c.height, scale: document.querySelector('#scale').outerHTML };
+  });
+  const before = await measure();
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await page.emulateMedia({media:'print'});
+  for (const size of [{width:1056,height:816},{width:816,height:1056}]) {
+    await page.setViewportSize(size);
+    const printed = await measure();
+    assert(Math.abs(printed.aspect/printed.bitmap - 1) < .005);
+    assert.equal(printed.bitmap,before.bitmap);
+  }
+  await page.emulateMedia({media:'screen'});
+  await page.setViewportSize(screen);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  assert.deepEqual(await measure(),before);
 });
