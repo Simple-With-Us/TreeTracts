@@ -20,18 +20,36 @@ function collection(item, key, valid) {
   return rows;
 }
 
+// A picture with this name holds heights.  A version may follow, as in terrain-2.png.
+export const holdsHeights = name => /^terrain(-[a-z0-9]+)*\.png$/.test(name);
+// The other pictures are photos if they have a grid or are a WebP.
+export const isPhoto = ([name, , grid]) => Boolean(grid) || name.endsWith('.webp');
+
 function validRaster(row) {
   if (!Array.isArray(row) || !text(row[0]) || !/^[a-z0-9-]+\.(jpg|webp|png)$/.test(row[0])) return false;
   const [, bounds, grid] = row;
   if (row.length === 2) return numbers(bounds, 4) && bounds[2] > 0 && bounds[3] > 0;
   // Terrain holds heights and takes a rectangle.
-  if (row.length !== 3 || row[0] === 'terrain.png' || bounds !== null || !record(grid)) return false;
+  if (row.length !== 3 || holdsHeights(row[0]) || bounds !== null || !record(grid)) return false;
   const { width, height, matrix, spans } = grid;
   return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0 &&
     numbers(matrix, 6) && matrix[0]*matrix[3] !== matrix[1]*matrix[2] &&
     Array.isArray(spans) && spans.length > 0 && spans.every(s =>
       numbers(s, 3) && s.every(Number.isInteger) && s[0] >= 0 && s[0] < height &&
       s[1] >= 0 && s[1] < s[2] && s[2] <= width);
+}
+
+// Sharper photo pieces in square cells from the corner of an area, coarse to fine.
+// An area is in metres, or in units of its own with a matrix to the metres.
+// The name is part of the address, so new pictures always get a new one.
+const tileName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function validTiles(set) {
+  return record(set) && text(set.name) && tileName.test(set.name) && numbers(set.area, 4) && set.area[2] > 0 && set.area[3] > 0 &&
+    (set.under === undefined || typeof set.under === 'boolean') && (set.matrix === undefined || (numbers(set.matrix, 6) && set.matrix[0]*set.matrix[3] !== set.matrix[1]*set.matrix[2])) &&
+    Array.isArray(set.levels) && set.levels.length > 0 && set.levels.every((level, i) =>
+      record(level) && Number.isFinite(level.size) && level.size > 0 && Number.isFinite(level.from) && level.from > 0 &&
+      (!i || level.from > set.levels[i-1].from) && set.area[2]*set.area[3]/level.size**2 < 20000 &&
+      (level.missing === undefined || (Array.isArray(level.missing) && level.missing.every(key => /^\d+_\d+$/.test(key)))));
 }
 
 export function parseResponse(name, body) {
@@ -77,14 +95,29 @@ export function parseResponse(name, body) {
       Number.isSafeInteger(e.ring) && e.ring >= 0 && e.ring < properties[e.property].rings.length && text(e.title);
   });
   requireShape(paths.size === entrances.length);
-  const { parcels } = body;
+  const { parcels, latlon, covered, terrainRange = [315,395] } = body;
+  // Ground with a picture everywhere, as x, y, width and height.  Every property is on it,
+  // and it fills a large screen even at the closest zoom.
+  requireShape(covered == null || (numbers(covered, 4) && covered[2] >= 200 && covered[3] >= 200 &&
+    Object.values(properties).every(({ rings }) => rings.flat().every(([x, y]) =>
+      x >= covered[0] && y >= covered[1] && x <= covered[0]+covered[2] && y <= covered[1]+covered[3]))));
+  // The heights in feet where the colors of the terrain begin and end.
+  requireShape(numbers(terrainRange, 2) && terrainRange[0] < terrainRange[1]);
+  requireShape(latlon == null || (numbers(latlon, 6) && latlon[1]*latlon[5] !== latlon[2]*latlon[4]));
+  // A parcel names its outline, or all its outlines when it has several parts.
+  const { owners } = parcels ?? {}, validRings = list => Array.isArray(list) && list.length > 0 && new Set(list).size === list.length &&
+    list.every(ring => Number.isSafeInteger(ring) && ring >= 0 && ring < parcels.rings?.length);
+  requireShape(owners == null || (record(owners) && text(owners.source) && text(owners.caption) && Array.isArray(owners.names) &&
+    owners.names.every(n => record(n) && text(n.name) && (n.rings === undefined ? validRings([n.ring]) : n.ring === undefined && validRings(n.rings)))));
   requireShape(parcels == null || (record(parcels) && ['label', 'caption', 'source'].every(key => text(parcels[key])) &&
     (parcels.area == null || line(parcels.area, 3)) &&
     Array.isArray(parcels.rings) && parcels.rings.length > 0 && parcels.rings.every(r => line(r, 3))));
   return {
-    ...body, properties, ponds, entrances,
+    ...body, properties, ponds, entrances, terrainRange,
     features: collection(body, 'features', f => record(f) && text(f.kind) && text(f.note) && line(f.ring, 1)),
     rasters: collection(body, 'rasters', validRaster),
+    tiles: collection(body, 'tiles', set => validTiles(set) && (set.base === undefined ||
+      (!set.under && body.rasters?.some(row => row[0] === set.base && isPhoto(row))))),
   };
 }
 
@@ -171,6 +204,31 @@ export function moveView(view, from, to, minScale, { factor = 1, turn = 0 } = {}
   const angle = view.angle + turn;
   const [x, y] = rotate(toGround(view, from), angle);
   return { scale, angle, ox: to[0] - x * scale, oy: to[1] - y * scale };
+}
+
+// The center of the screen stays on the map, so nobody gets lost beside it.
+export function keepNear(view, { width, height }, [left, top, right, bottom]) {
+  const [x, y] = toGround(view, [width/2, height/2]);
+  const [dx, dy] = rotate([x - Math.min(right, Math.max(left, x)), y - Math.min(bottom, Math.max(top, y))], view.angle);
+  return dx || dy ? { ...view, ox: view.ox + dx*view.scale, oy: view.oy + dy*view.scale } : view;
+}
+
+// The scale at which the screen, turned or not, just fits on the covered ground.
+export function leastScale({ width, height }, angle, [, , w, h]) {
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  return Math.min(24, Math.max((width*c + height*s)/w, (width*s + height*c)/h));
+}
+// No part of the screen leaves the covered ground.  A view from too far comes closer first.
+export function keepOn(view, viewport, covered) {
+  const { width, height } = viewport, { angle } = view, middle = [width/2, height/2];
+  const scale = Math.max(view.scale, leastScale(viewport, angle, covered));
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  const reach = [(width*c + height*s)/2/scale, (width*s + height*c)/2/scale];
+  const [x, y] = rotate(toGround(view, middle).map((v, i) => {
+    const low = covered[i] + reach[i], high = covered[i] + covered[i+2] - reach[i];
+    return low < high ? Math.min(high, Math.max(low, v)) : (low + high)/2;
+  }), angle);
+  return { angle, scale, ox: middle[0] - x*scale, oy: middle[1] - y*scale };
 }
 
 // Keep report data out of the initial map.  Wire openReport only to the explicit

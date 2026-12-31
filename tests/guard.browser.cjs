@@ -40,7 +40,7 @@ const pages = {
   slow: ['<!doctype html><html><head><script src="/map/guard.js"></script></head><body><input aria-label="Search">',
     '<p>Example figures</p></body></html>'],
 };
-const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','guard.js']
+const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','layers.mjs','names.mjs','tiles.mjs','tools.mjs','guard.js']
   .map(name => ['/map/' + name,viewer(name)]));
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript', js: 'text/javascript' };
 const map = {

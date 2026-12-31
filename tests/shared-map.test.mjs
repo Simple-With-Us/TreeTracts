@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pondLayer } from '../viewer/ponds.mjs';
 import {
-  fitView, mapSelection, moveView, parseResponse, resolveEntrance, resolveView, toGround, toScreen,
+  fitView, keepOn, leastScale, mapSelection, moveView, parseResponse, resolveEntrance, resolveView, toGround, toScreen,
 } from '../viewer/shared-map.mjs';
 
 const rectangle = (x, y, w, h) => [[x,y], [x+w,y], [x+w,y+h], [x,y+h], [x,y]];
@@ -32,6 +32,7 @@ test('response validation normalizes absent layers and rejects malformed geometr
   const grid = {width:8,height:4,matrix:[1,0,0,1,-1,0],spans:[[3,1,8]]};
   const rasters = [['tile.webp',null,grid]];
   assert.deepEqual(read({rasters}).rasters, rasters);
+  assert.deepEqual(read({ covered: [-100,-100,300,200] }).covered, [-100,-100,300,200]);
   for (const invalid of [
     { reportOwner: 'constructor' }, { properties: {} }, { flowLabel: 4 },
     { properties: { meadow: { ...parcel, rings: [[[0,0],[1,1],[0,Infinity]]] } } },
@@ -39,6 +40,8 @@ test('response validation normalizes absent layers and rejects malformed geometr
     { rasters: [['tile.webp',null,{...grid,spans:[[4,0,8]]}]] },
     { rasters: [['terrain.png',null,grid]] },
     { features: [{kind:'portal',ring:[],note:'Note'}] }, { ponds: [{}] },
+    // Covered ground has a size, reaches under every property and fills a screen.
+    { covered: [-100,-100,300] }, { covered: [0,-100,300,200] }, { covered: [-100,-100,300,100] }, { covered: [-100,-100,300,'200'] },
   ]) assert.throws(() => read(invalid));
   assert.throws(() => parseResponse('report', { text: [] }));
   assert.throws(() => parseResponse('unknown', input));
@@ -135,6 +138,25 @@ test('drag, pinch, wheel and turn retain the ground anchor even at zoom limits',
     assert.ok(view.scale >= min && view.scale <= 24);
   }
   near(view.scale, min);
+});
+
+test('no part of the screen leaves the covered ground, turned or not', () => {
+  const covered = [-500,-400,2000,1500];
+  for (const size of [{ width: 390, height: 780 },{ width: 1280, height: 800 }]) for (const angle of [0,.4,-1.2,Math.PI/2,3]) {
+    const least = leastScale(size,angle,covered);
+    for (const scale of [least/3,least,least*1.5,20]) for (const at of [[0,0],[-9000,40],[700,9000],[1499,-399]]) {
+      const [x, y] = toScreen({ ox: 0, oy: 0, angle, scale },at);
+      const view = keepOn({ angle, scale, ox: size.width/2-x, oy: size.height/2-y },size,covered);
+      assert(view.scale >= least - 1e-9 && view.scale >= scale);
+      for (const corner of [[0,0],[size.width,0],[size.width,size.height],[0,size.height]]) {
+        const [gx, gy] = toGround(view,corner);
+        assert(gx >= -500.001 && gx <= 1500.001 && gy >= -400.001 && gy <= 1100.001, `${corner} shows ${gx},${gy}`);
+      }
+    }
+  }
+  // A view that is inside already stays exactly as it is.
+  const size = { width: 300, height: 200 }, inside = { angle: .3, scale: 2, ox: -300, oy: -500 }, same = keepOn(inside,size,covered);
+  for (const key of ['angle','scale','ox','oy']) assert(Math.abs(same[key]-inside[key]) < 1e-9, key);
 });
 
 test('invalid inputs never silently fit a different property', () => {
