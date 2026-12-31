@@ -37,6 +37,7 @@ test('response validation normalizes absent layers and rejects malformed geometr
     { properties: { meadow: { ...parcel, rings: [[[0,0],[1,1],[0,Infinity]]] } } },
     { rasters: [['../tile.png',[0,0,1,1]]] }, { rasters: [['tile.png',[0,0,0,1]]] },
     { rasters: [['tile.webp',null,{...grid,spans:[[4,0,8]]}]] },
+    { rasters: [['terrain.png',null,grid]] },
     { features: [{kind:'portal',ring:[],note:'Note'}] }, { ponds: [{}] },
   ]) assert.throws(() => read(invalid));
   assert.throws(() => parseResponse('report', { text: [] }));
@@ -66,7 +67,8 @@ test('public entrances open a property, a named tract or everything, and nothing
   ]) assert.throws(() => read({ entrances: [whole, { ...west, ...bad }] }), undefined, JSON.stringify(bad));
   const parcels = { label: 'ExampleCAD', caption: 'ExampleCAD 2026, not a survey', source: 'Fictional lines', rings: [rectangle(0, 0, 9, 9)] };
   assert.deepEqual(read({ parcels }).parcels, parcels);
-  for (const bad of [{ label: '' }, { caption: undefined }, { source: undefined }, { rings: [] }, { rings: [[[0,0],[1,1]]] }]) {
+  assert.deepEqual(read({ parcels: { ...parcels, area: rectangle(0, 0, 5, 5) } }).parcels.area, rectangle(0, 0, 5, 5));
+  for (const bad of [{ label: '' }, { caption: undefined }, { source: undefined }, { rings: [] }, { rings: [[[0,0],[1,1]]] }, { area: [[0,0],[1,1]] }]) {
     assert.throws(() => read({ parcels: { ...parcels, ...bad } }), undefined, JSON.stringify(bad));
   }
 });

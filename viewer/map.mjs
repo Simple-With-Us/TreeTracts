@@ -167,6 +167,8 @@ function choose(id) {
   go(slug === null ? null : { property: slug });
 }
 function captions() {
+  // A printout keeps the caption of the map it shows.
+  if (printing) return;
   const active = layers(), values = [];
   if (active.photo) values.push(model.aerialLabel);
   if (active.relief) values.push(model.terrainLabel);
@@ -175,6 +177,8 @@ function captions() {
   if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
   if (active.water) values.push(model.waterLabel);
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
+  const pictures = paint.status(active);
+  if (pictures) values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
   $('#caption').textContent = values.join(' · ') || 'Property outlines';
 }
 
@@ -187,7 +191,7 @@ async function prepare() {
   if (isPublic && !Object.keys(data.properties).every(id => entrance(data,id))) {
     throw new TypeError('A property has no entrance');
   }
-  const draw = await renderer(canvas,data);
+  const draw = renderer(canvas,data,() => { captions(); schedule(); });
   const shapes = new Map(Object.entries(data.properties).map(([id,item]) => [id,item.rings]));
   const state = mapSelection(shapes,data.reportOwner,{
     load: signal => read('report',signal),
@@ -211,14 +215,18 @@ async function prepare() {
   $('#sources').textContent = data.sources;
   extent = shapes;
   if (data.parcels) {
-    const { label, source, rings } = data.parcels;
+    const { label, source, area, rings } = data.parcels;
     $('#parcel-layer span').textContent = $('#parcel-note b').textContent = label;
     $('#parcel-note span').textContent = source;
     $('#parcel-layer').hidden = $('#parcel-note').hidden = false;
     // Zooming out reaches the last neighbor.  No property has an empty name.
-    extent = new Map([...shapes,['',rings]]);
+    extent = new Map([...shapes,['',area ? [area] : rings]]);
   }
   model = data; paint = draw; selection = state; outlines = shapes;
+}
+// Only the pictures of the layers that are on.  The map is in use meanwhile.
+function load() {
+  paint.load(layers());
   captions();
 }
 
@@ -253,6 +261,7 @@ async function enter() {
       throw error;
     }));
     if (ticket !== epoch) return;
+    load();
     arrive();
   } catch {
     if (ticket !== epoch) return;
@@ -285,7 +294,7 @@ $('#info').onclick = () => {
 };
 document.addEventListener('keydown',e => { if (e.key === 'Escape') dismiss(); });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
-for (const input of inputs) input.onchange = () => { dismiss(); captions(); resize(); };
+for (const input of inputs) input.onchange = () => { dismiss(); load(); resize(); };
 $('#fit').onclick = () => fit();
 $('#north').onclick = () => {
   if (view && view.angle) move(center(),center(),1,-view.angle);
@@ -384,6 +393,7 @@ window.addEventListener('beforeprint', () => {
 function restoreScreen() {
   if (!printing) return;
   printing = false;
+  captions();
   resize();
 }
 window.addEventListener('afterprint', restoreScreen);
@@ -406,6 +416,8 @@ if (isPublic) {
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
     if (event.button !== 2) tell();
   });
+  // The browser kept the map, maybe with a picture missing.
+  window.addEventListener('pageshow',event => { if (event.persisted && !main.hidden) load(); });
 } else {
   window.addEventListener('pagehide',conceal);
   window.addEventListener('pageshow',event => { if (event.persisted) enter(); });
