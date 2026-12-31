@@ -92,24 +92,25 @@ const holds = (outline, box) => inside(outline,(box[0]+box[2])/2,(box[1]+box[3])
 
 const touch = (a, b, gap = 4) => a[0] < b[2]+gap && a[2] > b[0]-gap && a[1] < b[3]+gap && a[3] > b[1]-gap;
 
-// A parcel gets one label, also when it has several parts.  A name also stays inside
-// the area, where the lines are drawn.
+// A parcel is named once in a view, also when it has several parts.  An outline that
+// several parcels share names all of them that aren’t named yet.  A name also stays
+// inside the area, where the lines are drawn.
 export function nameLayer(rings, names, area) {
-  const owners = new Map();
-  for (const { ring, rings: all = [ring], name } of names) {
-    const key = [...all].sort((a,b) => a-b).join();
-    if (!owners.has(key)) owners.set(key,{ all, list: [] });
-    owners.get(key).list.push(name);
-  }
-  const items = [...owners.values()].map(({ all, list }) => {
-    const parts = all.map(index => {
+  const parts = new Map(), written = new Map();
+  const part = index => {
+    if (!parts.has(index)) {
       const ring = rings[index], xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
       const box = [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
-      return { ring, box, size: (box[2]-box[0])*(box[3]-box[1]) };
-    });
-    return { list, name: list.join(' / '), parts: parts.sort((a,b) => b.size-a.size) };
+      parts.set(index,{ ring, box, size: (box[2]-box[0])*(box[3]-box[1]), on: [] });
+    }
+    return parts.get(index);
+  };
+  const parcels = names.map(({ ring, rings: all = [ring], name }) => {
+    const parcel = { name, parts: all.map(part).sort((a,b) => b.size-a.size) };
+    for (const { on } of parcel.parts) on.push(parcel);
+    return parcel;
   });
-  items.sort((a,b) => b.parts[0].size - a.parts[0].size);
+  parcels.sort((a,b) => b.parts[0].size - a.parts[0].size);
 
   // ground is the part of the map on the screen, taken the rectangles of labels
   // that are there already.  Adds the rectangle of each name to them.
@@ -122,13 +123,13 @@ export function nameLayer(rings, names, area) {
     // A second set of places for a parcel larger than the screen, on a grid that
     // doubles with the zoom.
     const grid = 2**Math.ceil(Math.log2(90/view.scale)), shown = [];
-    // A place for the name in one part of its parcel.
-    const place = (item, part) => {
-      const { ring, box } = part;
+    // A place for these names inside one outline.
+    const place = (part, list) => {
+      const { ring, box } = part, name = list.join(' / '), key = list.join('\n');
       if (box[0] > ground[2] || box[1] > ground[3] || box[2] < ground[0] || box[3] < ground[1]) return;
       // Too small on the screen for any name.
       if (Math.max(box[2]-box[0],box[3]-box[1])*view.scale < 30) return;
-      if (!item.forms) { g.font = font(PLAIN); item.forms = forms(g,item.list); }
+      if (!written.has(key)) { g.font = font(PLAIN); written.set(key,forms(g,list)); }
       let outline;
       // room is the distance to the nearest side, where it is known.
       const fits = ({ rows, width: wide }, size, [px, py, room = Infinity]) => {
@@ -136,16 +137,12 @@ export function nameLayer(rings, names, area) {
         if (Math.min(w,h) > room*view.scale) return;
         const [x, y] = toScreen(view,[px,py]), b = [x-w,y-h,x+w,y+h];
         if (b[0] < 6 || b[1] < 6 || b[2] > width-6 || b[3] > height-6 || taken.some(t => touch(b,t))) return;
-        if (repeated(x,y)) return;
         outline ??= onScreen(ring);
         return holds(outline,b) && (!edge || holds(edge,b)) ? { x, y, b, rows, size } : undefined;
       };
       part.places ??= places(ring,area);
-      // One name for neighboring parcels of the same owner is enough until there is more room.
-      const repeated = (x, y) => shown.some(s => s.name === item.name && Math.hypot(s.x-x,s.y-y) < 170);
-      if (part.places.length && repeated(...toScreen(view,part.places[0]))) return;
       const first = points => {
-        for (const size of sizes) for (const form of item.forms) for (const point of points) {
+        for (const size of sizes) for (const form of written.get(key)) for (const point of points) {
           const found = fits(form,size,point);
           if (found) return { ...found, point };
         }
@@ -160,17 +157,25 @@ export function nameLayer(rings, names, area) {
         spot = first(free);
         if (spot) part.last = [...spot.point,grid];
       }
-      return spot;
+      return spot && { ...spot, name };
     };
-    for (const item of items) {
+    const named = new Set();
+    for (const parcel of parcels) {
+      if (named.has(parcel)) continue;
       // The part that had the name before the map moved, then the largest one.
-      const order = item.part ? [item.part,...item.parts.filter(part => part !== item.part)] : item.parts;
+      const order = parcel.part ? [parcel.part,...parcel.parts.filter(part => part !== parcel.part)] : parcel.parts;
       let spot;
-      for (const part of order) if ((spot = place(item,part))) { item.part = part; break; }
+      for (const part of order) {
+        const on = part.on.filter(p => !named.has(p));
+        spot = place(part,[...new Set(on.map(p => p.name))]);
+        if (!spot) continue;
+        for (const p of on) { named.add(p); p.part = part; }
+        break;
+      }
       if (!spot) continue;
-      const { x, y, b, rows, size } = spot;
+      const { x, y, b, rows, size, name } = spot;
       taken.push(b);
-      shown.push({ name: item.name, x, y, size });
+      shown.push({ name, x, y, size });
       g.fillStyle = '#ffffffb8';
       g.beginPath(); g.roundRect(b[0],b[1],b[2]-b[0],b[3]-b[1],4); g.fill();
       g.fillStyle = '#15190f';

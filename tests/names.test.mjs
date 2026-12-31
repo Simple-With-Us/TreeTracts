@@ -67,11 +67,29 @@ test('names grow slowly with the zoom, shrink to fit a small lot and follow the 
   assert(g.boxes[0][2]-g.boxes[0][0] > wide[2]-wide[0]);
 });
 
-test('two owners of one outline share its label, and an outline without a name stays empty', () => {
+test('two parcels on one outline share its label, and an outline without a name stays empty', () => {
   const rings = [square(0,0,400),square(500,0,400)];
   const { g, shown } = draw(nameLayer(rings,[{ ring: 0, name: 'First Owner' },{ ring: 0, name: 'Second Owner' }]));
   assert.deepEqual(shown.map(s => s.name), ['First Owner / Second Owner']);
   assert.deepEqual(g.text, ['First Owner','Second Owner']);
+  // Without room for both there is no label, because one name alone would mislead.
+  const low = [square(0,0,120,26)], one = [{ ring: 0, name: 'First Owner' }];
+  assert.equal(draw(nameLayer(low,one)).shown.length, 1);
+  assert.deepEqual(draw(nameLayer(low,[...one,{ ring: 0, name: 'Second Owner' }])).shown, []);
+  // The same name twice is written once.
+  assert.deepEqual(draw(nameLayer(rings,[...one,...one])).g.text, ['First Owner']);
+});
+
+test('a parcel that shares one outline and has others is named once in a view, and nobody is left out', () => {
+  // The last one is another parcel with the same name.
+  const rings = [square(0,0,300),square(400,0,350),square(800,0,100),square(400,400,300)];
+  const layer = nameLayer(rings,[{ ring: 0, name: 'First Owner' },{ rings: [0,1], name: 'Second Owner' },{ rings: [1,2], name: 'Third Owner' },
+    { ring: 3, name: 'Second Owner' }]);
+  const names = size => draw(layer,view,[],size).shown.map(s => s.name).sort();
+  assert.deepEqual(names([1000,800]), ['First Owner','Second Owner','Second Owner / Third Owner']);
+  // Only the first outline is in view.
+  assert.deepEqual(names([350,800]), ['First Owner / Second Owner']);
+  assert.deepEqual(names([1000,800]), ['First Owner / Second Owner','Second Owner','Third Owner']);
 });
 
 test('a parcel in several parts gets one label, in a part that has room on the screen', () => {
@@ -95,10 +113,10 @@ test('a parcel in several parts gets one label, in a part that has room on the s
   assert.deepEqual(both.shown.map(s => s.name), ['First Owner / Second Owner']);
 });
 
-test('small outlines wait for more room, one owner isn’t repeated close by, and names end with the area', () => {
+test('small outlines wait for more room, each parcel of an owner has a label, and names end with the area', () => {
   const rings = [square(0,0,60,20),square(100,0,150),square(260,0,150)];
   const names = rings.map((_, ring) => ({ ring, name: ring ? 'Example Owner' : 'Tiny Parcel' }));
-  assert.equal(draw(nameLayer(rings,names)).shown.length, 1);
+  assert.deepEqual(draw(nameLayer(rings,names)).shown.map(s => s.name), ['Example Owner','Example Owner']);
   const close = { ...view, scale: 3 };
   assert.deepEqual(draw(nameLayer(rings,names),close,[],[1400,800]).shown.map(s => s.name), ['Example Owner','Example Owner','Tiny Parcel']);
   const area = square(-10,-10,170,500);
@@ -141,14 +159,16 @@ test('photo pieces need an area, rising sharpness and a plain name', () => {
   const data = set => ({
     properties: { meadow: { title: 'Meadow', color: '#112233', rings: [square(0,0,10)] } }, reportOwner: 'meadow',
     credits: 'Example', sources: 'Example', aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water', tiles: [set],
-    rasters: [['field.webp',[0,0,100,100]],['terrain-2017.png',[0,0,100,100]]],
+    rasters: [['field.webp',[0,0,100,100]],['terrain-2017.png',[0,0,100,100]],['flat.jpg',[0,0,100,100]],
+      ['turned.jpg',null,{ width: 10, height: 10, matrix: [1,0,0,1,0,0], spans: [[0,0,10]] }]],
   });
   const good = { name: 'field-2026', area: [0,0,100,100], levels: [{ size: 50, from: 1, missing: ['0_1'] },{ size: 10, from: 4 }] };
   parseResponse('map.json',data(good));
   parseResponse('map.json',data({ ...good, matrix: [.5,0,0,.5,9,9] }));
   parseResponse('map.json',data({ ...good, under: true }));
   parseResponse('map.json',data({ ...good, base: 'field.webp' }));
-  for (const wrong of [{ name: '../field' },{ under: 'yes' },{ base: 'other.webp' },{ base: 'terrain-2017.png' },{ base: 'field.webp', under: true },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
+  parseResponse('map.json',data({ ...good, base: 'turned.jpg' }));
+  for (const wrong of [{ name: '../field' },{ under: 'yes' },{ base: 'other.webp' },{ base: 'terrain-2017.png' },{ base: 'flat.jpg' },{ base: 'field.webp', under: true },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
     { levels: [{ size: 50, from: 4 },{ size: 10, from: 4 }] },{ levels: [{ size: 50, from: 1, missing: ['a'] }] },{ levels: [{ size: .01, from: 1 }] }]) {
     assert.throws(() => parseResponse('map.json',data({ ...good, ...wrong })), JSON.stringify(wrong));
   }

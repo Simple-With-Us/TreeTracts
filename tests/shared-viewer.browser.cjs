@@ -1335,13 +1335,13 @@ test('a photo that fades out at its edge fades the same on every level', async t
   const half = (x, y, size) => ({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${x} ${y} ${size} ${size}">
     <rect width="200" height="400" fill="#f00"/><rect x="200" width="200" height="400" fill="#f00" opacity=".5"/></svg>` });
   const set = { name: 'field-1', base: 'base.webp', area: [0,0,400,400], levels: [{ size: 200, from: .1 },{ size: 100, from: 1.5 }] };
-  let tiles = [set];
+  let tiles = [set], gone = false;
   await page.route('**/*', route => {
     const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
     if (origin !== 'https://map.invalid') return route.abort();
     if (pathname === '/map/access') return route.fulfill({ status: 204 });
     if (key === 'map.json') return route.fulfill({ json: { ...layered, features: [], rasters: [['base.webp',[0,0,400,400]]], tiles } });
-    if (key === 'base.webp') return route.fulfill(half(0,0,400));
+    if (key === 'base.webp') return gone ? route.fulfill({ status: 404 }) : route.fulfill(half(0,0,400));
     const piece = /^tiles\/field-1\/(\d)\/(\d)_(\d)/.exec(key);
     if (piece) return route.fulfill(half(piece[2]*(200>>piece[1]),piece[3]*(200>>piece[1]),200>>piece[1]));
     if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
@@ -1375,6 +1375,17 @@ test('a photo that fades out at its edge fades the same on every level', async t
   // Pieces that don’t say which picture they refine lie on top of it instead.
   tiles = [{ ...set, base: undefined }];
   assert((await solid(3))[1][0] > 180);
+  // Without its picture a photo doesn’t show at all.
+  tiles = [set]; gone = true;
+  await page.goto('https://map.invalid/meadow');
+  await page.locator('main').waitFor();
+  await page.locator('#only').click();
+  await page.waitForLoadState('networkidle');
+  await photoLine(page,'A picture is missing');
+  assert.equal(await page.evaluate(() => {
+    const c = document.querySelector('canvas');
+    return c.getContext('2d').getImageData(c.width/2-140,c.height/2-140,280,280).data.some(v => v);
+  }), false);
   assert.deepEqual(errors, []);
 });
 

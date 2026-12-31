@@ -22,6 +22,8 @@ function collection(item, key, valid) {
 
 // A picture with this name holds heights.  A version may follow, as in terrain-2.png.
 export const holdsHeights = name => /^terrain(-[a-z0-9]+)*\.png$/.test(name);
+// The other pictures are photos if they have a grid or are a WebP.
+export const isPhoto = ([name, , grid]) => Boolean(grid) || name.endsWith('.webp');
 
 function validRaster(row) {
   if (!Array.isArray(row) || !text(row[0]) || !/^[a-z0-9-]+\.(jpg|webp|png)$/.test(row[0])) return false;
@@ -115,7 +117,7 @@ export function parseResponse(name, body) {
     features: collection(body, 'features', f => record(f) && text(f.kind) && text(f.note) && line(f.ring, 1)),
     rasters: collection(body, 'rasters', validRaster),
     tiles: collection(body, 'tiles', set => validTiles(set) && (set.base === undefined ||
-      (!set.under && !holdsHeights(set.base) && body.rasters?.some(([name]) => name === set.base)))),
+      (!set.under && body.rasters?.some(row => row[0] === set.base && isPhoto(row))))),
   };
 }
 

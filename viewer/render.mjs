@@ -1,4 +1,4 @@
-import { holdsHeights, toScreen, toGround } from './shared-map.mjs';
+import { holdsHeights, isPhoto, toScreen, toGround } from './shared-map.mjs';
 import { pondLayer } from './ponds.mjs';
 import { nameLayer } from './names.mjs';
 import { tileSets } from './tiles.mjs';
@@ -223,9 +223,12 @@ function prepare(item) {
 // The map is in use while its pictures still arrive.  Each one is drawn at its
 // place in the list, whatever order they come in.
 function pictures(rasters, heights, changed) {
-  const images = rasters.map(([name, bounds, grid]) => {
+  const images = rasters.map(row => {
+    const [name, bounds, grid] = row;
     if (!/^[a-z0-9-]+\.(jpg|webp|png)$/.test(name)) throw new Error('Invalid map asset');
-    return { name, bounds, grid, layer: grid || name.endsWith('.webp') ? 'photo' : 'relief' };
+    const [x, y, w, h] = bounds ?? [0,0,grid.width,grid.height], [a,b,c,d,e,f] = grid?.matrix ?? [1,0,0,1,0,0];
+    const corners = [[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([x, y]) => [a*x + c*y + e,b*x + d*y + f]);
+    return { name, bounds, grid, corners, layer: isPhoto(row) ? 'photo' : 'relief' };
   });
   const absent = layers => images.filter(({ layer, draw }) => layers[layer] && !draw);
   async function ask(image) {
@@ -295,23 +298,33 @@ export function renderer(canvas, data, changed = () => {}) {
     }
     apart(solid,draw);
   }
-  // Draws on a sheet of its own first, and then the sheet.
-  function apart(solid, draw) {
+  // Draws on a sheet of its own first, and then the sheet.  Corners on the ground
+  // limit both to that part of the screen.
+  function apart(solid, draw, corners) {
     sheet ??= document.createElement('canvas').getContext('2d');
     if (sheet.canvas.width !== canvas.width || sheet.canvas.height !== canvas.height) {
       sheet.canvas.width = canvas.width; sheet.canvas.height = canvas.height;
     }
+    const now = g.getTransform();
+    let [l, t, r, b] = [0,0,canvas.width,canvas.height];
+    if (corners) {
+      const part = box(corners.map(([x, y]) => [now.a*x + now.c*y + now.e,now.b*x + now.d*y + now.f]));
+      l = Math.max(l,Math.floor(part[0])); t = Math.max(t,Math.floor(part[1]));
+      r = Math.min(r,Math.ceil(part[2])); b = Math.min(b,Math.ceil(part[3]));
+      if (l >= r || t >= b) return;
+    }
     sheet.save();
     sheet.setTransform(1,0,0,1,0,0);
-    sheet.clearRect(0,0,canvas.width,canvas.height);
-    sheet.setTransform(g.getTransform());
+    sheet.beginPath(); sheet.rect(l,t,r-l,b-t); sheet.clip();
+    sheet.clearRect(l,t,r-l,b-t);
+    sheet.setTransform(now);
     sheet.lineJoin = sheet.lineCap = 'round';
     draw(sheet);
     sheet.restore();
     g.save();
     g.setTransform(1,0,0,1,0,0);
     g.globalAlpha = solid;
-    g.drawImage(sheet.canvas,0,0);
+    g.drawImage(sheet.canvas,l,t,r-l,b-t,l,t,r-l,b-t);
     g.restore();
   }
 
@@ -336,12 +349,13 @@ export function renderer(canvas, data, changed = () => {}) {
     // The photo is the ground of everything, and terrain lies on it.
     const photo = images.filter(image => image.layer === 'photo'), terrain = images.filter(image => image.layer === 'relief');
     if (layers.photo) tiles.draw(g,ground,sharpness,true);
-    for (const { name, draw } of layers.photo ? photo : []) {
+    for (const { name, draw, corners } of layers.photo ? photo : []) {
+      if (!draw) continue;
       const finer = tiles.finer(ground,sharpness,name);
       // The picture decides how solid the photo is, and sharper pieces only add detail.
       // A photo that fades out at its edge then fades the same at every level.
-      if (draw && finer) apart(1,g => { draw(g); g.globalCompositeOperation = 'source-atop'; finer(g); });
-      else (draw ?? finer)?.(g);
+      if (finer) apart(1,g => { draw(g); g.globalCompositeOperation = 'source-atop'; finer(g); },corners);
+      else draw(g);
     }
     if (layers.photo) tiles.draw(g,ground,sharpness);
     layer(layers.relief,g => { for (const { draw } of terrain) draw?.(g); });
