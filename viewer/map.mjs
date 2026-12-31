@@ -8,7 +8,7 @@ const canvas = $('canvas'), main = $('main'), status = $('#status');
 const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
-let model, selection, paint, outlines, extent, place, view, hit, loaded;
+let model, selection, paint, outlines, extent, home, place, view, hit, loaded;
 let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
@@ -122,7 +122,8 @@ function show() {
   const target = selection.target;
   const name = place?.title ?? model.properties[target]?.title ?? 'Show All';
   for (const button of document.querySelectorAll('nav button')) {
-    button.setAttribute('aria-pressed',String(!tract() && button.dataset.id === (target ?? '')));
+    // The property of the link is also all that Show All shows.
+    button.setAttribute('aria-pressed',String(!tract() && (button.dataset.id || home) === target));
   }
   $('#open').hidden = target !== model.reportOwner;
   $('#selection').textContent = name;
@@ -140,12 +141,14 @@ function go(next) {
   selection.select(place?.property ?? null);
   show();
 }
-function choose(slug) {
+function choose(id) {
   if (main.hidden) return;
+  // Show All stays with the property of the link that opened the map.
+  const slug = id ?? home;
   if (isPublic) {
     // A fresh address leaves out what belonged to an older link.
     const next = slug === null ? null : entrance(model,slug);
-    history.pushState(null,'','/' + (next?.path ?? ''));
+    history.pushState({ home },'','/' + (next?.path ?? ''));
     go(next);
     return;
   }
@@ -155,7 +158,7 @@ function choose(slug) {
     url.pathname = '/' + slug;
     url.searchParams.delete('view');
   }
-  history.pushState(null,'',url);
+  history.pushState({ home },'',url);
   go(slug === null ? null : { property: slug });
 }
 function captions() {
@@ -212,10 +215,16 @@ async function prepare() {
 }
 
 function arrive() {
-  const all = new URL(location.href).searchParams.get('view') === 'all';
-  if (isPublic) return go(all ? null : resolveEntrance(location.pathname,model.entrances));
-  const slug = resolveView(location.pathname,outlines,legacy);
-  go(all ? null : { property: slug });
+  let next;
+  if (isPublic) next = resolveEntrance(location.pathname,model.entrances);
+  else {
+    const slug = resolveView(location.pathname,outlines,legacy);
+    next = new URL(location.href).searchParams.get('view') === 'all' ? null : { property: slug };
+  }
+  // A reload, Back and Forward keep the property of the first link.
+  const kept = history.state?.home;
+  home = kept === null || outlines.has(kept) ? kept : next?.property ?? null;
+  go(next);
 }
 // A kept protected page already has a decoded map.  Hide it synchronously on
 // exit and require a fresh, explicit grant before exposing any of it on

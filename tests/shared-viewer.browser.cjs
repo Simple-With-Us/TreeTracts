@@ -83,8 +83,18 @@ test('only an explicit local selection can show a protected report', async t => 
   await click('Meadow');
   await click('Open Report');
   await page.getByText('Example result').waitFor();
+  await click('Creek');
+  await ready('Creek');
+  await click('Show All');
+  await ready('Meadow');
+  assert.equal(page.url(),'https://map.invalid/meadow?photo=Old%2FKey#Tab3');
+  await page.goto('https://map.invalid/hill?view=all&photo=1');
+  await ready('Show All');
+  await click('Creek');
+  await ready('Creek');
   await click('Show All');
   await ready('Show All');
+  assert.equal(page.url(),'https://map.invalid/creek?photo=1&view=all');
   locked = true;
   await page.goBack();
   await page.getByText(/Map unavailable/).waitFor();
@@ -504,8 +514,20 @@ test('public entrances fit a tract and navigate to the protected report only on 
     return c.toDataURL();
   });
 
+  const pressed = () => page.locator('nav [aria-pressed=true]').allTextContents();
   await page.goto(origin + '/');
   await selected('Show All', false);
+  assert.deepEqual(await pressed(), ['Show All']);
+  const everything = await bitmap();
+  await click('Hill');
+  await selected('Hill', false);
+  assert.deepEqual(await pressed(), ['Hill']);
+  await page.reload();
+  await selected('Hill', false);
+  await click('Show All');
+  await selected('Show All', false);
+  assert.equal(page.url(), origin + '/');
+  assert.equal(await bitmap(), everything);
   await page.goto(origin + '/cReEks');
   await selected('Creek', false);
   await click('Hill');
@@ -537,10 +559,24 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.notEqual(await bitmap(), fitted);
   await page.locator('#fit').click();
   assert.equal(await bitmap(), fitted);
+  // Show All stays with the property of the link, also after a look at a neighbor.
   await click('Show All');
-  await selected('Show All', false);
-  assert.equal(page.url(), origin + '/');
-  assert.notEqual(await bitmap(), fitted);
+  await selected('Meadow', true);
+  assert.equal(page.url(), origin + '/Orchard');
+  assert.equal(await bitmap(), wholeMeadow);
+  assert.deepEqual(await pressed(), ['Meadow', 'Show All']);
+  await click('Creek');
+  await selected('Creek', false);
+  assert.deepEqual(await pressed(), ['Creek']);
+  await page.reload();
+  await selected('Creek', false);
+  await click('Show All');
+  await selected('Meadow', true);
+  assert.equal(await bitmap(), wholeMeadow);
+  for (const title of ['Creek','Meadow']) {
+    await page.goBack();
+    await selected(title, title === 'Meadow');
+  }
   await page.goBack();
   await selected('Tract 2', true);
   assert.equal(await bitmap(), fitted);
