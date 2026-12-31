@@ -10,6 +10,16 @@ The host resolves case variants of each approved single-segment path with or wit
 
 The optional browser checks use an existing Playwright installation with Chromium.  Run `node --test tests/shared-viewer.browser.cjs` with Playwright available to Node.  They intercept all routes locally, exercise three fictional properties and deliver a delayed report while the selected property changes.  A rotated synthetic aerial checks opaque interiors, bright and dark features, holes and separated coverage.  The suite also exercises a failed download followed by fresh access, compact controls, two-finger rotation and print layout.  It does not exercise a real access gate or physical phone.
 
+## Open Tabs And Lock Maps
+
+Load `guard.js` as a plain script first in the head of every protected page, including a report that the shared map only links to.  It needs a 204 from `/map/access` while the browser is unlocked and a lock link with the id `lockMaps`.  Serve it like the other modules, only to an unlocked browser.
+
+The guard covers a page until its first 204 and again when its tab goes to the background.  On return it asks for access and shows the same view only after a fresh 204.  A lock in one tab hides every other tab of the same origin at once, including a visible second window.  Those tabs open again only as a fresh page, even if the lock stalls on its way to the host.  A refusal reloads the same address, so the entry page keeps the query and fragment.  Without a connection or a working host the page stays hidden with a note, keeps its view in memory and asks again with growing pauses while it is visible.  If the browser blocks both local storage and broadcast channels, a visible window learns of a lock when it gets the focus.
+
+The script sets `data-map-guard="ready"` on the HTML element once its listeners are in place.  A host can keep a page covered until then, so a script that fails to load leaves nothing on screen.  A hidden page also carries `data-map-hidden`.  Style neither attribute to show a page.  The guard only hides what is already open.  The host must still refuse every request after a lock.
+
+Run `node --test tests/guard.browser.cjs` with Playwright 1.65 or later and its full Chromium available to Node.  The suite starts its own Chromium with a temporary profile, so that background tabs and side-by-side windows are real.  It uses made-up pages and answers every request locally.  It does not cover a physical phone or a page restored by the browser’s own cache.
+
 ## Map Inputs
 
 The browser fixture illustrates the property dictionary, report owner and source captions.  The browser validates the map before loading imagery and checks report text before displaying it.  A property needs a title, a six-digit hex color and at least one outline ring.  Omitted layer collections default to empty arrays.  Contours use elevation and polyline pairs, and downstream paths use size, uncertainty flag and polyline triples.  Exterior drainage is a separate model clipped outside the property.  The display margin is 75 metres.  Estimated and unresolved cells use horizontal runs of x, y and length.

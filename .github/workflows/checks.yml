@@ -1,0 +1,32 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_VERSION: 1.65.2
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: python3 scripts/check_farm.py examples/meadow-bend
+      - run: python3 -m unittest discover -s tests
+      - run: node --test tests/shared-map.test.mjs
+      # The repository has no packages of its own, so the browser stays outside it.
+      - name: Install the test browser
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/browser" "playwright@$PLAYWRIGHT_VERSION"
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
+      - run: node --test tests/shared-viewer.browser.cjs
+      - run: node --test tests/guard.browser.cjs
