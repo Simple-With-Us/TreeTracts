@@ -10,7 +10,7 @@ const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
 let model, selection, paint, outlines, extent, home, place, view, hit, loaded;
 let epoch = 0, pending, frame, minimum, tap, opener;
-let viewSize, autoFit = true, printing = false;
+let viewSize, autoFit = true, printing = false, pictures;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
 const isPublic = publicMap === '' || publicMap === 'true';
@@ -175,6 +175,9 @@ function captions() {
   if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
   if (active.water) values.push(model.waterLabel);
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
+  if ((active.photo || active.relief) && pictures !== 'complete') {
+    values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
+  }
   $('#caption').textContent = values.join(' · ') || 'Property outlines';
 }
 
@@ -187,7 +190,7 @@ async function prepare() {
   if (isPublic && !Object.keys(data.properties).every(id => entrance(data,id))) {
     throw new TypeError('A property has no entrance');
   }
-  const draw = await renderer(canvas,data);
+  const draw = renderer(canvas,data,schedule);
   const shapes = new Map(Object.entries(data.properties).map(([id,item]) => [id,item.rings]));
   const state = mapSelection(shapes,data.reportOwner,{
     load: signal => read('report',signal),
@@ -211,15 +214,24 @@ async function prepare() {
   $('#sources').textContent = data.sources;
   extent = shapes;
   if (data.parcels) {
-    const { label, source, rings } = data.parcels;
+    const { label, source, area, rings } = data.parcels;
     $('#parcel-layer span').textContent = $('#parcel-note b').textContent = label;
     $('#parcel-note span').textContent = source;
     $('#parcel-layer').hidden = $('#parcel-note').hidden = false;
     // Zooming out reaches the last neighbor.  No property has an empty name.
-    extent = new Map([...shapes,['',rings]]);
+    extent = new Map([...shapes,['',area ? [area] : rings]]);
   }
   model = data; paint = draw; selection = state; outlines = shapes;
+  pictures = 'loading';
   captions();
+  draw.complete.then(complete => {
+    if (model !== data) return;
+    pictures = complete ? 'complete' : 'missing';
+    // The next return to the page tries again.
+    if (!complete) loaded = undefined;
+    captions();
+    if (!main.hidden) resize();
+  });
 }
 
 function arrive() {

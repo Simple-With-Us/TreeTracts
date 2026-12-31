@@ -183,17 +183,33 @@ function prepare(item) {
   };
 }
 
-export async function renderer(canvas, data) {
-  const images = await Promise.all((data.rasters ?? []).map(async ([name, bounds, grid]) => {
+// The map is in use while its pictures still arrive.  Each one is drawn at its
+// place in the list, whatever order they come in.
+function pictures(rasters, arrived) {
+  const images = rasters.map(([name, bounds, grid]) => {
     if (!/^[a-z0-9-]+\.(jpg|webp|png)$/.test(name)) throw new Error('Invalid map asset');
-    const img = new Image();
+    return { name, bounds, grid, aerial: Boolean(grid) || name.endsWith('.webp') };
+  });
+  const complete = Promise.all(images.map(async image => {
+    const { name, bounds, grid } = image, img = new Image();
     img.src = '/map/' + name;
-    await img.decode();
-    const image = name === 'terrain.png' ? relief(img) : img;
-    const draw = grid ? mosaic(image, grid) : g => g.drawImage(image,...bounds);
-    return { name, draw, aerial: Boolean(grid) || name.endsWith('.webp') };
-  }));
+    try {
+      await img.decode();
+      const picture = name === 'terrain.png' ? relief(img) : img;
+      image.draw = grid ? mosaic(picture, grid) : g => g.drawImage(picture,...bounds);
+    } catch { return false; }
+    arrived();
+    return true;
+  })).then(results => results.every(Boolean));
+  return { images, complete };
+}
+
+// The returned function has a promise, complete, that tells whether every
+// picture arrived.
+export function renderer(canvas, data, arrived = () => {}) {
+  const { images, complete } = pictures(data.rasters ?? [],arrived);
   const parcels = (data.parcels?.rings ?? []).map(ring => ({ bounds: box(ring), line: path(ring, true) }));
+  const parcelArea = data.parcels?.area && path(data.parcels.area, true);
   const items = Object.entries(data.properties).map(([id, item]) => ({ ...prepare(item), id }));
   if (items.length) {
     // One fixed extent contains every 75 m coverage buffer, including its edge.
@@ -219,7 +235,7 @@ export async function renderer(canvas, data) {
   const g = canvas.getContext('2d');
 
   // A tract in focus gets a stronger outline than its neighbors.
-  return function paint(view, layers, width, height, tract) {
+  function paint(view, layers, width, height, tract) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -231,7 +247,7 @@ export async function renderer(canvas, data) {
     g.save();
     g.translate(view.ox,view.oy); g.rotate(view.angle); g.scale(s,s);
     for (const { name, draw, aerial } of images) {
-      if (aerial ? !layers.photo : !layers.relief) continue;
+      if (!draw || (aerial ? !layers.photo : !layers.relief)) continue;
       g.globalAlpha = aerial ? 1 : name === 'terrain.png' ? 1 : .65;
       draw(g);
     }
@@ -290,11 +306,13 @@ export async function renderer(canvas, data) {
       g.restore();
     }
     if (layers.parcels) {
-      for (const { bounds, line } of parcels) {
-        if (!visible(bounds,ground)) continue;
-        stroke(line,'#342847cf',2.2);
-        stroke(line,'#f1d8ff',1);
-      }
+      const shown = parcels.filter(({ bounds }) => visible(bounds,ground));
+      g.save();
+      if (parcelArea) g.clip(parcelArea);
+      // Neighbors share their borders, so one must not cover the other's line.
+      for (const { line } of shown) stroke(line,'#342847cf',2.2);
+      for (const { line } of shown) stroke(line,'#f1d8ff',1);
+      g.restore();
     }
     for (const { borders, color } of items) for (const border of borders) {
       stroke(border,'#162b29eb',4.4); stroke(border,color,2.4);
@@ -340,5 +358,6 @@ export async function renderer(canvas, data) {
       ...ponds.hit(point).map(id => data.ponds.find(o => o.id === id).note),
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),
     ];
-  };
+  }
+  return Object.assign(paint,{ complete });
 }

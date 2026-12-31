@@ -143,7 +143,8 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
       spans.push([y,975,1010]);
     }
     const grid = {width:1024,height:768,matrix,spans};
-    const draw = await renderer(c,{ properties:{}, rasters:[['grid.png',null,grid]], features:[], ponds:[] });
+    const draw = renderer(c,{ properties:{}, rasters:[['grid.png',null,grid]], features:[], ponds:[] });
+    if (!await draw.complete) throw new Error('No picture');
     draw({scale:1,angle:0,ox:0,oy:0},{ photo:true },850,640);
     const pixels = g.getImageData(0,0,c.width,c.height).data;
     const toGrid = new DOMMatrix(matrix).inverse();
@@ -182,7 +183,7 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
     const c = document.querySelector('canvas'), g = c.getContext('2d');
     const ring = (a,b) => [[a,10],[b,10],[b,110],[a,110]];
     const parcel = (a,b) => ({color:'#114433',rings:[ring(a,b)]});
-    const draw = await renderer(c,{ properties:{
+    const draw = renderer(c,{ properties:{
       west: { ...parcel(10,100), lows:[ring(10,170)], outside:[[1,false,[[15,85],[165,85]]]] },
       first: parcel(60,120), second: parcel(90,140),
     } });
@@ -240,6 +241,58 @@ test('a kept page retries a rejected map only after a fresh access grant', async
   await page.locator('#selection').waitFor();
   assert.equal(await page.locator('#selection').textContent(), 'Meadow');
   assert.deepEqual(requests, ['/map/access', '/map/map.json', '/map/access', '/map/access', '/map/map.json']);
+});
+
+test('a map is in use before its pictures arrive, keeps their order and says when one is missing', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 500, height: 500 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  const everything = [-300,-300,900,900], held = {}, errors = [];
+  let missing = true;
+  page.on('pageerror', e => errors.push(e.message));
+  const color = name => ({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">' +
+    `<rect width="9" height="9" fill="${name}"/></svg>` });
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
+    if (origin !== 'https://map.invalid') return route.abort();
+    if (pathname === '/map/access') return route.fulfill({ status: 204 });
+    if (pathname === '/map/map.json') return route.fulfill({ json: { ...map, rasters: [
+      ['under.webp',everything], ['over.webp',everything], ['gone.webp',everything],
+    ] } });
+    if (key === 'gone.webp') return missing ? route.fulfill({ status: 404 }) : route.fulfill(color('#00f'));
+    if (key.endsWith('.webp')) return new Promise(resolve => { held[key] = resolve; if (!missing) resolve(); })
+      .then(() => route.fulfill(color(key === 'over.webp' ? '#0f0' : '#f00')));
+    if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+    return route.fulfill({ contentType: 'text/html', body: assets.get('index.html') });
+  });
+  const caption = text => page.waitForFunction(value => document.querySelector('#caption').textContent.startsWith(value), text);
+  // A corner without lines or outlines.
+  const seen = pixel => page.waitForFunction(value => {
+    const c = document.querySelector('canvas');
+    return [...c.getContext('2d').getImageData(3,3,1,1).data].join() === value;
+  }, pixel);
+  await page.goto('https://map.invalid/meadow');
+  await page.locator('main').waitFor();
+  await caption('Loading pictures…');
+  await seen('0,0,0,0');
+  held['over.webp']();
+  await seen('0,255,0,255');
+  held['under.webp']();
+  await caption('A picture is missing');
+  await seen('0,255,0,255');
+  assert.equal(await page.locator('#selection').textContent(), 'Meadow');
+  await page.locator('#photo').uncheck();
+  await page.locator('#relief').uncheck();
+  assert.doesNotMatch(await page.locator('#caption').textContent(), /picture/);
+  await page.locator('#photo').check();
+
+  // Coming back tries again.
+  missing = false;
+  await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+  await caption('Aerial example');
+  await seen('0,0,255,255');
+  assert.deepEqual(errors, []);
 });
 
 test('compact controls and contour captions leave the camera usable through resize and north reset', async t => {
@@ -692,8 +745,14 @@ test('public entrances fit a tract and navigate to the protected report only on 
   await page.waitForURL(origin + '/meadow/report/');
   assert.deepEqual(privileged, [['/meadow/report/', true]]);
 
-  // Zooming out ends where the last neighbor is in view.
+  // Zooming out ends where the last neighbor is in view, or with the area.
   data.parcels.rings.push([[4000,0],[4100,0],[4100,90]]);
+  data.parcels.area = [[-200,-10],[960,-10],[960,130],[-200,130]];
+  await page.goto(origin + '/West');
+  await selected('Tract 2', true);
+  for (let i = 0; i < 12; i++) await page.locator('#minus').click();
+  assert.match(await page.locator('#scale').textContent(), / ft$/);
+  delete data.parcels.area;
   await page.goto(origin + '/West');
   await selected('Tract 2', true);
   for (let i = 0; i < 12; i++) await page.locator('#minus').click();

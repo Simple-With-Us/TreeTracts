@@ -78,6 +78,7 @@ export function parseResponse(name, body) {
   requireShape(paths.size === entrances.length);
   const { parcels } = body;
   requireShape(parcels == null || (record(parcels) && ['label', 'caption', 'source'].every(key => text(parcels[key])) &&
+    (parcels.area == null || line(parcels.area, 3)) &&
     Array.isArray(parcels.rings) && parcels.rings.length > 0 && parcels.rings.every(r => line(r, 3))));
   return {
     ...body, properties, ponds, entrances,
