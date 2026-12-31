@@ -1225,13 +1225,13 @@ test('with covered ground no zoom, drag, turn or resize shows anything beside it
   });
   await page.goto('https://map.invalid/meadow');
   await photoLine(page,'Aerial example');
-  // Every part of the screen has a picture.  Corners and edges say enough.
+  // Every part of the screen has a picture, also where two pieces meet.
   const filled = async what => {
     await photoLine(page,'Aerial example');
     const bare = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-      const c = document.querySelector('canvas'), g = c.getContext('2d'), w = c.width-1, h = c.height-1, bad = [];
-      for (const [x, y] of [[0,0],[w,0],[w,h],[0,h],[w>>1,0],[w,h>>1],[w>>1,h],[0,h>>1]]) if (g.getImageData(x,y,1,1).data[3] < 250) bad.push([x,y]);
-      resolve(bad);
+      const c = document.querySelector('canvas'), { data } = c.getContext('2d').getImageData(0,0,c.width,c.height), bad = [];
+      for (let i = 3; i < data.length; i += 4) if (data[i] < 250) bad.push([(i>>2)%c.width,Math.floor((i>>2)/c.width),data[i]]);
+      resolve(bad.filter((_, i) => !(i % Math.ceil(bad.length/8))));
     }))));
     assert.deepEqual(bare, [], what);
   };

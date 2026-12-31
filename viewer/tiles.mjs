@@ -32,7 +32,7 @@ function grid({ name, area: [x0,y0,w,h], matrix = [1,0,0,1,0,0], under = false }
     }
     return found.filter(({ box }) => touch(box,ground));
   }
-  return { from, under, on };
+  return { from, under, on, unit: Math.sqrt(Math.abs(flat)) };
 }
 
 export function tileSets(sets, changed) {
@@ -65,13 +65,15 @@ export function tileSets(sets, changed) {
   }
 
   // sharpness is the number of screen pixels per metre.  Sets marked under are drawn
-  // on their own, because the pictures of the map lie on them.
+  // on their own, because the pictures of the map lie on them.  Nothing lies below those,
+  // so they overlap by a hair.  Otherwise the page shows through where two of them meet.
   function draw(g, ground, sharpness, under = false) {
     for (const level of levels) if (level.under === under && sharpness >= level.from) for (const piece of level.on(ground)) {
       if (!piece.ready) continue;
+      const [x, y, w, h] = piece.rect, lap = under ? .75/sharpness/level.unit : 0;
       g.save();
       g.transform(...piece.matrix);
-      g.drawImage(piece.img,...piece.rect);
+      g.drawImage(piece.img,x-lap,y-lap,w+2*lap,h+2*lap);
       g.restore();
     }
   }
