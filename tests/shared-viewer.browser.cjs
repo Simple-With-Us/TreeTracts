@@ -26,6 +26,17 @@ const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','rende
   .map(name => [name,readFileSync(join(__dirname,'..','viewer',name))]));
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 
+// Wait for a view.  The page names only a tract, the label for screen readers every view.
+const tracts = new Set(['Tract 1','Tract 2']);
+function inView(page, title) {
+  return page.waitForFunction(([title, name]) => {
+    const label = document.querySelector('#selection');
+    return !document.querySelector('main').hidden && label.textContent === name && label.hidden === !name &&
+      document.querySelector('canvas').getAttribute('aria-label').startsWith(title + ' map.') &&
+      document.title === (name || 'Property Map') + ' · TreeTracts';
+  }, [title === 'Show All' ? 'Property' : title, tracts.has(title) ? title : '']);
+}
+
 test('only an explicit local selection can show a protected report', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -55,8 +66,7 @@ test('only an explicit local selection can show a protected report', async t => 
   });
   const click = name => page.getByRole('button',{name, exact:true}).click();
   async function ready(title) {
-    await page.waitForFunction(value => !document.querySelector('main').hidden &&
-      document.querySelector('#selection').textContent === value, title);
+    await inView(page,title);
     assert.equal(await page.locator('#open').isVisible(), title === 'Meadow');
     assert.equal(await page.locator('#report div').textContent(),'');
   }
@@ -263,8 +273,7 @@ test('a kept page retries a rejected map only after a fresh access grant', async
   assert.equal(await page.locator('main').isVisible(), false);
   assert.equal(maps, 1);
   await restore();
-  await page.locator('#selection').waitFor();
-  assert.equal(await page.locator('#selection').textContent(), 'Meadow');
+  await inView(page,'Meadow');
   assert.deepEqual(requests, ['/map/access', '/map/map.json', '/map/access', '/map/access', '/map/map.json']);
 });
 
@@ -325,7 +334,7 @@ test('a map is in use before its pictures arrive, keeps their order and says whe
   // The one that comes late still goes below.
   held['under.webp']();
   await seen(green,red);
-  assert.equal(await page.locator('#selection').textContent(), 'Meadow');
+  await inView(page,'Meadow');
 
   // A layer that is off has no missing picture, and coming back leaves it alone.
   const back = async () => {
@@ -384,12 +393,14 @@ test('a public map with a missing picture comes back without asking for anything
     if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
     return route.fulfill({ contentType: 'text/html', body: html });
   });
-  const shows = (title, caption) => page.waitForFunction(([a, b]) => !document.querySelector('main').hidden &&
-    document.querySelector('#selection').textContent === a && document.querySelector('#caption').textContent.startsWith(b), [title, caption]);
+  async function shows(title, caption) {
+    await inView(page,title);
+    await page.waitForFunction(text => document.querySelector('#caption').textContent.startsWith(text), caption);
+  }
   await page.goto('https://map.invalid/West');
   await shows('Tract 1','A picture is missing');
-  await page.getByRole('button',{ name: 'Show All', exact: true }).click();
-  await shows('Meadow','A picture is missing');
+  await page.evaluate(() => { history.pushState(null,'','/Creek'); dispatchEvent(new PopStateEvent('popstate')); });
+  await shows('Creek','A picture is missing');
   asked.length = 0;
   asked.push('/map/map.json');
   await page.goBack();
@@ -403,7 +414,7 @@ test('a public map with a missing picture comes back without asking for anything
   await shows('Tract 1','A picture is missing');
   missing = false;
   await page.goForward();
-  await shows('Meadow','Aerial example');
+  await shows('Creek','Aerial example');
   assert.deepEqual(asked.slice(2),['/map/gone.webp','/map/gone.webp']);
   await page.goBack();
   await shows('Tract 1','Aerial example');
@@ -772,8 +783,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   });
   const click = name => page.getByRole('button', { name, exact: true }).click();
   async function selected(title, reportVisible) {
-    await page.waitForFunction(value => !document.querySelector('main').hidden &&
-      document.querySelector('#selection').textContent === value, title);
+    await inView(page,title);
     assert.equal(await page.locator('#open').isVisible(), reportVisible);
   }
   const canvas = page.locator('canvas');
@@ -832,7 +842,8 @@ test('public entrances fit a tract and navigate to the protected report only on 
     assert.equal(await page.locator('#caption').textContent(), 'All layers are off');
     await click('Show All');
     assert.equal(await empty(), true, path);
-    if (title === 'Tract 2') await page.goBack();
+    // Coming back by the same link leaves the check marks alone.
+    await page.evaluate(() => dispatchEvent(new PopStateEvent('popstate')));
     await selected(title, title === 'Meadow' || title === 'Tract 2');
     await parcels.check();
     assert.equal(await bitmap(), lines, path);
@@ -868,17 +879,21 @@ test('public entrances fit a tract and navigate to the protected report only on 
   await page.locator('#fit').click();
   assert.equal(await bitmap(), fitted);
   // From a tract Show All goes to its whole property, also after a look around.
+  // The address and the history stay, so the same link opens the tract again.
+  const link = page.url(), steps = await page.evaluate(() => history.length);
   await canvas.press('ArrowRight');
   await click('Show All');
   await selected('Meadow', true);
-  assert.equal(page.url(), origin + '/Orchard');
   assert.equal(await bitmap(), wholeMeadow);
+  await canvas.press('ArrowRight');
+  await page.locator('#fit').click();
+  assert.equal(await bitmap(), wholeMeadow);
+  assert.equal(page.url(), link);
+  assert.equal(await page.evaluate(() => history.length), steps);
   await page.reload();
-  await selected('Meadow', true);
-  assert.equal(await bitmap(), wholeMeadow);
-  await page.goBack();
   await selected('Tract 2', true);
   assert.equal(await bitmap(), fitted);
+  assert.equal(page.url(), link);
   assert.deepEqual(privileged, []);
   await page.locator('#open').click();
   await page.waitForURL(origin + '/meadow/report/');

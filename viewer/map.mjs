@@ -6,6 +6,7 @@ import { renderer } from './render.mjs';
 const $ = selector => document.querySelector(selector);
 const canvas = $('canvas'), main = $('main'), status = $('#status');
 const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
+const hint = canvas.getAttribute('aria-label').replace('Property map.','');
 const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
 let model, selection, paint, outlines, extent, place, view, hit, loaded;
@@ -125,10 +126,14 @@ function fit() {
 }
 function show() {
   const target = selection.target;
-  const name = place?.title ?? model.properties[target]?.title ?? 'Show All';
+  // The page shows the name of a tract, never of a property.  A screen reader
+  // gets both, because it can't see where the map is.
+  const name = place?.title ?? '';
+  canvas.setAttribute('aria-label',(name || (model.properties[target]?.title ?? 'Property')) + ' map.' + hint);
   $('#open').hidden = target !== model.reportOwner;
   $('#selection').textContent = name;
-  document.title = name + ' · TreeTracts';
+  $('#selection').hidden = !name;
+  document.title = (name || 'Property Map') + ' · TreeTracts';
   status.hidden = true;
   main.hidden = false;
   fit();
@@ -142,14 +147,11 @@ function go(next) {
   selection.select(place?.property ?? null);
   show();
 }
-// Show All stays with the property of the link.  Only a tract has more to show,
-// and only a public map has tracts.
+// Show All stays with the property of the link.  Only a tract has more to show.
+// The address stays as well, so loading the page again returns to the tract.
 function showAll() {
-  if (!tract()) return fit();
-  const next = entrance(model,place.property);
-  // A fresh address leaves out what belonged to an older link.
-  history.pushState(null,'','/' + next.path);
-  go(next);
+  if (tract()) go(entrance(model,place.property));
+  else fit();
 }
 function captions() {
   // A printout keeps the caption of the map it shows.
