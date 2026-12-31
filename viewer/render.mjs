@@ -185,29 +185,38 @@ function prepare(item) {
 
 // The map is in use while its pictures still arrive.  Each one is drawn at its
 // place in the list, whatever order they come in.
-function pictures(rasters, arrived) {
+function pictures(rasters, changed) {
   const images = rasters.map(([name, bounds, grid]) => {
     if (!/^[a-z0-9-]+\.(jpg|webp|png)$/.test(name)) throw new Error('Invalid map asset');
-    return { name, bounds, grid, aerial: Boolean(grid) || name.endsWith('.webp') };
+    return { name, bounds, grid, layer: grid || name.endsWith('.webp') ? 'photo' : 'relief' };
   });
-  const load = () => Promise.all(images.filter(image => !image.draw).map(async image => {
+  const absent = layers => images.filter(({ layer, draw }) => layers[layer] && !draw);
+  async function ask(image) {
     const { name, bounds, grid } = image, img = new Image();
+    image.state = 'loading';
     img.src = '/map/' + name;
     try {
       await img.decode();
       const picture = name === 'terrain.png' ? relief(img) : img;
       image.draw = grid ? mosaic(picture, grid) : g => g.drawImage(picture,...bounds);
-    } catch { return false; }
-    arrived();
-    return true;
-  })).then(results => results.every(Boolean));
-  return { images, load };
+    } catch (error) {
+      console.error('Map picture ' + name, error);
+      image.state = 'missing';
+    }
+    changed();
+  }
+  return {
+    images,
+    load: layers => Promise.all(absent(layers).filter(({ state }) => state !== 'loading').map(ask)),
+    status: layers => ['missing','loading'].find(state => absent(layers).some(image => image.state === state)),
+  };
 }
 
-// The returned function has another one, load, that asks for every picture still
-// missing and tells whether all of them are there now.
-export function renderer(canvas, data, arrived = () => {}) {
-  const { images, load } = pictures(data.rasters ?? [],arrived);
+// The returned function has two more.  Both look only at the layers they get.
+// load asks for every picture that is neither there nor on its way.  status is
+// 'missing' or 'loading' while a picture is, and undefined when all are there.
+export function renderer(canvas, data, changed = () => {}) {
+  const { images, load, status } = pictures(data.rasters ?? [],changed);
   const parcels = (data.parcels?.rings ?? []).map(ring => ({ bounds: box(ring), line: path(ring, true) }));
   const parcelArea = data.parcels?.area && path(data.parcels.area, true);
   const items = Object.entries(data.properties).map(([id, item]) => ({ ...prepare(item), id }));
@@ -246,9 +255,9 @@ export function renderer(canvas, data, arrived = () => {}) {
     g.lineJoin = g.lineCap = 'round';
     g.save();
     g.translate(view.ox,view.oy); g.rotate(view.angle); g.scale(s,s);
-    for (const { name, draw, aerial } of images) {
-      if (!draw || (aerial ? !layers.photo : !layers.relief)) continue;
-      g.globalAlpha = aerial ? 1 : name === 'terrain.png' ? 1 : .65;
+    for (const { name, layer, draw } of images) {
+      if (!draw || !layers[layer]) continue;
+      g.globalAlpha = layer === 'photo' || name === 'terrain.png' ? 1 : .65;
       draw(g);
     }
     g.globalAlpha = 1;
@@ -359,5 +368,5 @@ export function renderer(canvas, data, arrived = () => {}) {
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),
     ];
   }
-  return Object.assign(paint,{ load });
+  return Object.assign(paint,{ load, status });
 }

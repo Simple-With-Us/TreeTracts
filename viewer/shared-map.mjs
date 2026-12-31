@@ -24,7 +24,8 @@ function validRaster(row) {
   if (!Array.isArray(row) || !text(row[0]) || !/^[a-z0-9-]+\.(jpg|webp|png)$/.test(row[0])) return false;
   const [, bounds, grid] = row;
   if (row.length === 2) return numbers(bounds, 4) && bounds[2] > 0 && bounds[3] > 0;
-  if (row.length !== 3 || bounds !== null || !record(grid)) return false;
+  // Terrain holds heights and takes a rectangle.
+  if (row.length !== 3 || row[0] === 'terrain.png' || bounds !== null || !record(grid)) return false;
   const { width, height, matrix, spans } = grid;
   return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0 &&
     numbers(matrix, 6) && matrix[0]*matrix[3] !== matrix[1]*matrix[2] &&

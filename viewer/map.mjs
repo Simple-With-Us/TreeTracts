@@ -10,7 +10,7 @@ const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
 let model, selection, paint, outlines, extent, home, place, view, hit, loaded;
 let epoch = 0, pending, frame, minimum, tap, opener;
-let viewSize, autoFit = true, printing = false, pictures;
+let viewSize, autoFit = true, printing = false;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
 const isPublic = publicMap === '' || publicMap === 'true';
@@ -167,6 +167,8 @@ function choose(id) {
   go(slug === null ? null : { property: slug });
 }
 function captions() {
+  // A printout keeps the caption of the map it shows.
+  if (printing) return;
   const active = layers(), values = [];
   if (active.photo) values.push(model.aerialLabel);
   if (active.relief) values.push(model.terrainLabel);
@@ -175,9 +177,8 @@ function captions() {
   if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
   if (active.water) values.push(model.waterLabel);
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
-  if ((active.photo || active.relief) && pictures !== 'complete') {
-    values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
-  }
+  const pictures = paint.status(active);
+  if (pictures) values.unshift(pictures === 'missing' ? 'A picture is missing, reload to try again' : 'Loading pictures…');
   $('#caption').textContent = values.join(' · ') || 'Property outlines';
 }
 
@@ -190,7 +191,7 @@ async function prepare() {
   if (isPublic && !Object.keys(data.properties).every(id => entrance(data,id))) {
     throw new TypeError('A property has no entrance');
   }
-  const draw = renderer(canvas,data,schedule);
+  const draw = renderer(canvas,data,() => { captions(); schedule(); });
   const shapes = new Map(Object.entries(data.properties).map(([id,item]) => [id,item.rings]));
   const state = mapSelection(shapes,data.reportOwner,{
     load: signal => read('report',signal),
@@ -222,15 +223,11 @@ async function prepare() {
     extent = new Map([...shapes,['',area ? [area] : rings]]);
   }
   model = data; paint = draw; selection = state; outlines = shapes;
-  load();
 }
-// The map is in use meanwhile.
-async function load() {
-  pictures = 'loading';
+// Only the pictures of the layers that are on.  The map is in use meanwhile.
+function load() {
+  paint.load(layers());
   captions();
-  pictures = await paint.load() ? 'complete' : 'missing';
-  captions();
-  if (!main.hidden) resize();
 }
 
 function arrive() {
@@ -264,7 +261,7 @@ async function enter() {
       throw error;
     }));
     if (ticket !== epoch) return;
-    if (pictures === 'missing') load();
+    load();
     arrive();
   } catch {
     if (ticket !== epoch) return;
@@ -297,7 +294,7 @@ $('#info').onclick = () => {
 };
 document.addEventListener('keydown',e => { if (e.key === 'Escape') dismiss(); });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
-for (const input of inputs) input.onchange = () => { dismiss(); captions(); resize(); };
+for (const input of inputs) input.onchange = () => { dismiss(); load(); resize(); };
 $('#fit').onclick = () => fit();
 $('#north').onclick = () => {
   if (view && view.angle) move(center(),center(),1,-view.angle);
@@ -396,6 +393,7 @@ window.addEventListener('beforeprint', () => {
 function restoreScreen() {
   if (!printing) return;
   printing = false;
+  captions();
   resize();
 }
 window.addEventListener('afterprint', restoreScreen);
@@ -418,6 +416,8 @@ if (isPublic) {
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
     if (event.button !== 2) tell();
   });
+  // The browser kept the map, maybe with a picture missing.
+  window.addEventListener('pageshow',event => { if (event.persisted && !main.hidden) load(); });
 } else {
   window.addEventListener('pagehide',conceal);
   window.addEventListener('pageshow',event => { if (event.persisted) enter(); });

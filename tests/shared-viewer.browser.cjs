@@ -144,7 +144,8 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
     }
     const grid = {width:1024,height:768,matrix,spans};
     const draw = renderer(c,{ properties:{}, rasters:[['grid.png',null,grid]], features:[], ponds:[] });
-    if (!await draw.load()) throw new Error('No picture');
+    await draw.load({ photo:true });
+    if (draw.status({ photo:true })) throw new Error('No picture');
     draw({scale:1,angle:0,ox:0,oy:0},{ photo:true },850,640);
     const pixels = g.getImageData(0,0,c.width,c.height).data;
     const toGrid = new DOMMatrix(matrix).inverse();
@@ -200,6 +201,32 @@ test('rotated aerial masks preserve opaque interiors, holes and separated runs',
   assert.deepEqual(clipping.lows,[true,false,false,false,false,true]);
   assert.deepEqual(clipping.outside,[false,true]);
   assert.deepEqual(clipping.empty,Array(6).fill(false));
+
+  // A neighbor's line ends at the area, and none follows the cut.
+  const cut = await page.evaluate(async () => {
+    const { renderer } = await import('/map/render.mjs');
+    const c = document.querySelector('canvas'), g = c.getContext('2d');
+    const rings = [[[10,10],[150,10],[150,60],[10,60]]], area = [[0,0],[100,0],[100,110],[0,110]];
+    return [area,undefined].map(area => {
+      renderer(c,{ properties:{}, parcels:{ rings, area } })({scale:1,angle:0,ox:0,oy:0},{parcels:true},200,120);
+      return [[60,10],[10,35],[97,10],[103,10],[99,35],[150,35]]
+        .map(([x,y]) => g.getImageData(x,y,1,1).data[3] > 0);
+    });
+  });
+  assert.deepEqual(cut,[[true,true,true,false,false,false],[true,true,true,true,false,true]]);
+
+  // A picture of another size than its placement is missing.
+  const states = await page.evaluate(async () => {
+    const { renderer } = await import('/map/render.mjs');
+    return Promise.all([1024,1000].map(async width => {
+      const grid = { width, height:768, matrix:[1,0,0,1,0,0], spans:[[0,0,9]] };
+      const draw = renderer(document.createElement('canvas'),{ properties:{}, rasters:[['grid.png',null,grid]] });
+      const before = draw.status({ photo:true });
+      await draw.load({ photo:true });
+      return [before,draw.status({ photo:true }),draw.status({ relief:true })].map(state => state ?? '');
+    }));
+  });
+  assert.deepEqual(states,[['','',''],['','missing','']]);
 });
 
 async function fixturePage(t, viewport, serveMap) {
@@ -248,50 +275,92 @@ test('a map is in use before its pictures arrive, keeps their order and says whe
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 500, height: 500 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(5000);
-  const everything = [-300,-300,900,900], held = {}, errors = [];
-  let missing = true;
+  const everything = [-300,-300,900,900], held = {}, gates = {}, errors = [];
+  const hold = name => { gates[name] = new Promise(resolve => { held[name] = resolve; }); };
+  ['under.webp','over.webp','gone.webp'].forEach(hold);
+  let missing = true, asked = 0;
   page.on('pageerror', e => errors.push(e.message));
   const color = name => ({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">' +
     `<rect width="9" height="9" fill="${name}"/></svg>` });
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
     if (origin !== 'https://map.invalid') return route.abort();
     if (pathname === '/map/access') return route.fulfill({ status: 204 });
     if (pathname === '/map/map.json') return route.fulfill({ json: { ...map, rasters: [
-      ['under.webp',everything], ['over.webp',everything], ['gone.webp',everything],
+      ['far.png',[5000,5000,9,9]], ['under.webp',everything], ['over.webp',[-300,-300,445,900]], ['gone.webp',everything],
     ] } });
-    if (key === 'gone.webp') return missing ? route.fulfill({ status: 404 }) : route.fulfill(color('#00f'));
-    if (key.endsWith('.webp')) return new Promise(resolve => { held[key] = resolve; if (!missing) resolve(); })
-      .then(() => route.fulfill(color(key === 'over.webp' ? '#0f0' : '#f00')));
+    if (key === 'gone.webp') asked++;
+    await gates[key];
+    if (key === 'gone.webp' && missing) return route.fulfill({ status: 404 });
+    if (/webp$|png$/.test(key)) return route.fulfill(color({ 'under.webp': '#f00', 'over.webp': '#0f0' }[key] ?? '#00f'));
     if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
     return route.fulfill({ contentType: 'text/html', body: assets.get('index.html') });
   });
   const caption = text => page.waitForFunction(value => document.querySelector('#caption').textContent.startsWith(value), text);
-  // A corner without lines or outlines.
-  const seen = pixel => page.waitForFunction(value => {
+  // The upper corners, without lines or outlines.
+  const seen = (...pixels) => page.waitForFunction(values => {
     const c = document.querySelector('canvas');
-    return [...c.getContext('2d').getImageData(3,3,1,1).data].join() === value;
-  }, pixel);
+    return [3,c.width-4].every((x, i) => [...c.getContext('2d').getImageData(x,3,1,1).data].join() === values[i]);
+  }, pixels);
+  await page.addInitScript(() => {
+    const { decode } = HTMLImageElement.prototype;
+    window.tries = window.settled = 0;
+    HTMLImageElement.prototype.decode = function() {
+      window.tries++;
+      return decode.call(this).finally(() => { window.settled++; });
+    };
+  });
+  const [none, red, green, blue] = ['0,0,0,0','255,0,0,255','0,255,0,255','0,0,255,255'];
   await page.goto('https://map.invalid/meadow');
   await page.locator('main').waitFor();
   await caption('Loading pictures…');
-  await seen('0,0,0,0');
+  await seen(none,none);
+  // Another layer doesn't ask again for a picture on its way.
+  await page.locator('#contour').check();
+  await page.locator('#contour').uncheck();
+  assert.equal(await page.evaluate(() => window.tries), 4);
   held['over.webp']();
-  await seen('0,255,0,255');
-  held['under.webp']();
+  await seen(green,none);
+  // It is told while another picture is still on its way.
+  held['gone.webp']();
   await caption('A picture is missing');
-  await seen('0,255,0,255');
+  // The one that comes late still goes below.
+  held['under.webp']();
+  await seen(green,red);
   assert.equal(await page.locator('#selection').textContent(), 'Meadow');
-  await page.locator('#photo').uncheck();
-  await page.locator('#relief').uncheck();
-  assert.doesNotMatch(await page.locator('#caption').textContent(), /picture/);
-  await page.locator('#photo').check();
 
-  // Coming back tries again.
+  // A layer that is off has no missing picture, and coming back leaves it alone.
+  const back = async () => {
+    await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+    await page.locator('main').waitFor();
+  };
+  await page.locator('#photo').uncheck();
+  await caption('Example terrain');
+  await back();
+  await caption('Example terrain');
+  assert.equal(asked, 1);
+  await page.locator('#photo').check();
+  await caption('A picture is missing');
+  assert.equal(asked, 2);
+
+  // Coming back tries again.  A printout doesn't change under way.
   missing = false;
-  await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+  hold('gone.webp');
+  await back();
+  await caption('Loading pictures…');
+  const settled = await page.evaluate(() => {
+    window.dispatchEvent(new Event('beforeprint'));
+    return window.settled;
+  });
+  held['gone.webp']();
+  await page.waitForFunction(before => window.settled > before, settled);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await caption('Loading pictures…');
+  await seen(green,red);
+  await page.evaluate(() => { window.dispatchEvent(new Event('afterprint')); });
   await caption('Aerial example');
-  await seen('0,0,255,255');
+  await seen(blue,blue);
+  assert.equal(asked, 3);
   assert.deepEqual(errors, []);
 });
 
@@ -327,13 +396,19 @@ test('a public map with a missing picture comes back without asking for anything
   await page.goBack();
   await shows('Meadow','A picture is missing');
   assert.deepEqual(asked,['/map/map.json','/map/gone.webp']);
+  // The browser kept the page while another one was open.
+  await Promise.all([page.waitForRequest('**/map/gone.webp'),page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  })]);
+  await shows('Meadow','A picture is missing');
   missing = false;
   await page.goForward();
   await shows('Creek','Aerial example');
-  assert.deepEqual(asked.slice(2),['/map/gone.webp']);
+  assert.deepEqual(asked.slice(2),['/map/gone.webp','/map/gone.webp']);
   await page.goBack();
   await shows('Meadow','Aerial example');
-  assert.equal(asked.length,3);
+  assert.equal(asked.length,4);
   assert.deepEqual(errors,[]);
 });
 
@@ -789,11 +864,11 @@ test('public entrances fit a tract and navigate to the protected report only on 
 
   // Zooming out ends where the last neighbor is in view, or with the area.
   data.parcels.rings.push([[4000,0],[4100,0],[4100,90]]);
-  data.parcels.area = [[-200,-10],[960,-10],[960,130],[-200,130]];
+  data.parcels.area = [[-200,-10],[2200,-10],[2200,130],[-200,130]];
   await page.goto(origin + '/West');
   await selected('Tract 2', true);
   for (let i = 0; i < 12; i++) await page.locator('#minus').click();
-  assert.match(await page.locator('#scale').textContent(), / ft$/);
+  assert.equal(await page.locator('#scale').textContent(), '500 ft');
   delete data.parcels.area;
   await page.goto(origin + '/West');
   await selected('Tract 2', true);

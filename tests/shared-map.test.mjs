@@ -37,6 +37,7 @@ test('response validation normalizes absent layers and rejects malformed geometr
     { properties: { meadow: { ...parcel, rings: [[[0,0],[1,1],[0,Infinity]]] } } },
     { rasters: [['../tile.png',[0,0,1,1]]] }, { rasters: [['tile.png',[0,0,0,1]]] },
     { rasters: [['tile.webp',null,{...grid,spans:[[4,0,8]]}]] },
+    { rasters: [['terrain.png',null,grid]] },
     { features: [{kind:'portal',ring:[],note:'Note'}] }, { ponds: [{}] },
   ]) assert.throws(() => read(invalid));
   assert.throws(() => parseResponse('report', { text: [] }));
