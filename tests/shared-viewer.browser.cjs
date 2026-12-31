@@ -332,7 +332,7 @@ test('compact controls and contour captions leave the camera usable through resi
   near(north.y, resized.y);
 });
 
-test('print media exit restores the camera without afterprint and allows gestures', async t => {
+test('print media exit restores the camera with early or missing afterprint and allows gestures', async t => {
   const screen = { width: 390, height: 844 };
   const page = await fixturePage(t,screen,(route, pathname) =>
     pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: map }));
@@ -366,6 +366,17 @@ test('print media exit restores the camera without afterprint and allows gesture
     window.dispatchEvent(new Event('beforeprint'));
     window.dispatchEvent(new Event('afterprint'));
   });
+  assert.equal(await canvas.evaluate(c => c.toDataURL()),image);
+  // The dialog can send afterprint while the print layout is still active.
+  await page.emulateMedia({media:'print'});
+  await page.evaluate(() => {
+    if (!matchMedia('print').matches) throw new Error('Expected print media');
+    window.dispatchEvent(new Event('beforeprint'));
+    window.dispatchEvent(new Event('afterprint'));
+  });
+  await measure();
+  await page.emulateMedia({media:'screen'});
+  assert.deepEqual(await measure(),zoomed);
   assert.equal(await canvas.evaluate(c => c.toDataURL()),image);
   const bounds = await canvas.boundingBox();
   const x = bounds.x + bounds.width/2, y = bounds.y + bounds.height/2;
