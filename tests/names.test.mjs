@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nameLayer, places, textSize } from '../viewer/names.mjs';
+import { tileSets } from '../viewer/tiles.mjs';
 import { measure, toMap } from '../viewer/tools.mjs';
 import { parseResponse, toScreen } from '../viewer/shared-map.mjs';
 
@@ -141,6 +142,90 @@ test('a name finds a place in a parcel much larger than the screen and holds sti
   assert.equal(places(square(0,0,100)).length > 1, true);
 });
 
+test('a name stays where it is while the map moves, as long as that place is in view and free', () => {
+  // Roomier places come into view with every step.
+  const layer = nameLayer([square(0,0,400)],[{ ring: 0, name: 'Example Owner' }]), seen = new Set();
+  for (let ox = -246; ox <= -134; ox += 4) {
+    const [{ x, y }] = draw(layer,{ ...view, ox, oy: 100 }).shown;
+    seen.add([x-ox,y-100].map(v => v.toFixed(3)).join());
+  }
+  assert.equal(seen.size, 1);
+  // A larger neighbor that comes into view keeps off it as well.
+  const pair = nameLayer([square(0,0,300,60),square(-1000,0,990,60)],[{ ring: 0, name: 'First Owner' },{ ring: 1, name: 'Second Owner' }]);
+  const at = ox => draw(pair,{ ...view, ox, oy: 100 }).shown.find(s => s.name === 'First Owner').x - ox;
+  assert.equal(at(200), at(120));
+  // It moves on once the place has left the screen.
+  const [{ x }] = draw(layer,{ ...view, ox: 760, oy: 100 }).shown;
+  assert(x > 760 && x < 1000 && x-760 < Number([...seen][0].split(',')[0]), String(x));
+});
+
+test('an outline that two parcels share names the one that has no other label, in any order', () => {
+  const rings = [square(0,0,120,26),square(0,100,100,28)];
+  const names = [{ ring: 0, name: 'First Owner' },{ rings: [0,1], name: 'Second Owner' }];
+  for (const list of [names,[...names].reverse()]) {
+    assert.deepEqual(draw(nameLayer(rings,list)).shown.map(s => s.name).sort(), ['First Owner','Second Owner']);
+  }
+  // While the map moves, no outline takes over a name that is still in view elsewhere.
+  const wide = nameLayer([square(0,0,400),square(500,0,300)],names);
+  for (let ox = -420; ox <= -252; ox += 4) {
+    const { shown } = draw(wide,{ ...view, ox }), second = shown.filter(s => s.name.includes('Second Owner'));
+    assert.equal(second.length, 1);
+    assert(second[0].x-ox > 500, `${second[0].name} at ${second[0].x-ox}, moved by ${ox}`);
+  }
+});
+
+test('a name keeps off a parcel inside its own and finds a long narrow strip', () => {
+  const inner = square(250,250,100), { g, shown } = draw(nameLayer([square(0,0,600),inner],[{ ring: 0, name: 'Outer Example' },{ ring: 1, name: 'Inner Sample' }]));
+  const box = g.boxes[shown.findIndex(s => s.name === 'Outer Example')];
+  assert(box[2] <= 250 || box[0] >= 350 || box[3] <= 250 || box[1] >= 350, String(box));
+  assert.equal(shown.length, 2);
+  // Also when the record has no name for the inner one.
+  const alone = draw(nameLayer([square(0,0,600),inner],[{ ring: 0, name: 'Outer Example' }])).g.boxes[0];
+  assert(alone[2] <= 250 || alone[0] >= 350 || alone[3] <= 250 || alone[1] >= 350, String(alone));
+  const strip = nameLayer([square(0,0,1609,30)],[{ ring: 0, name: 'Example Owner' }]);
+  for (const scale of [1,2,5]) assert.equal(draw(strip,{ ...view, oy: 300, scale }).shown.length, 1, `at ${scale}`);
+});
+
+test('a moved map names the same owners as a new one', () => {
+  const at = ox => ({ ...view, ox, oy: 300 }), row = widths => widths.map(([x, w]) => [[x,0],[x+w,0],[x+w,26],[x,26]]);
+  const said = shown => shown.map(s => s.name).sort();
+  // Each label has to make room for one more name when its outline's other owner leaves.
+  for (const [rings, names, from, to] of [
+    [row([[0,120],[-340,115],[560,110]]),[{ rings: [0,1], name: 'First Owner' },{ rings: [0,2], name: 'Second Owner' }],300,400],
+    [row([[0,120],[200,115],[500,110]]),[{ ring: 0, name: 'First Owner' },{ rings: [0,1], name: 'Second Owner' },{ rings: [1,2], name: 'Third Owner' }],300,430],
+  ]) {
+    const moved = nameLayer(rings,names);
+    draw(moved,at(from));
+    assert.deepEqual(said(draw(moved,at(to)).shown), said(draw(nameLayer(rings,names),at(to)).shown));
+  }
+  // Two parcels of one owner in one outline, wider in one part than in the other.
+  const wide = [[0,0],[232,0],[232,-45],[618,-45],[618,152],[232,152],[232,18],[0,18]];
+  const twice = nameLayer([wide],[{ ring: 0, name: 'Example Owner' },{ ring: 0, name: 'Example Owner' }]);
+  const [first] = draw(twice,at(688)).shown, [later] = draw(twice,at(568)).shown;
+  assert.deepEqual([later.x-568,later.y,later.size],[first.x-688,first.y,first.size]);
+});
+
+test('a strip that crosses the screen has its name wherever the map stands', () => {
+  for (const ring of [[[0,0],[1609,0],[1609,10],[0,10]],[[0,0],[10,0],[1000,1200],[990,1200]]]) {
+    for (let k = .1; k < .9; k += .1) {
+      const x = ring[0][0]+k*(ring[2][0]-ring[1][0] || 1600), y = k*(ring[2][1] > 100 ? 1200 : 10);
+      const shown = draw(nameLayer([ring],[{ ring: 0, name: 'Owner' }]),{ ...view, scale: 8, ox: 500-8*x, oy: 400-8*y }).shown;
+      assert.equal(shown.length, 1, `${ring[2]} at ${k.toFixed(1)}`);
+    }
+  }
+});
+
+test('a parcel cut off at the border of another keeps its ground', () => {
+  for (const inner of [[[400,20],[400,400],[20,400]],[[150,0],[400,0],[400,400],[0,400],[0,300]]]) {
+    const { g } = draw(nameLayer([square(0,0,400),inner],[{ ring: 0, name: 'Outer' }]),{ ...view, ox: 100, oy: 100 });
+    const [l, u, r, b] = g.boxes[0].map(v => v-100), corners = [[l,u],[r,u],[r,b],[l,b]];
+    // The outer name lies on the other side of the inner one's long side.
+    const [p, q] = inner.length === 3 ? [inner[0],inner[2]] : [inner[0],inner[4]];
+    const side = ([x, y]) => (q[0]-p[0])*(y-p[1])-(q[1]-p[1])*(x-p[0]);
+    assert(corners.every(c => Math.sign(side(c)) === Math.sign(side([0,0]))), String(g.boxes[0]));
+  }
+});
+
 test('map data ties each owner name to one outline', () => {
   const ring = square(0,0,10);
   const data = names => ({
@@ -172,6 +257,17 @@ test('photo pieces need an area, rising sharpness and a plain name', () => {
     { levels: [{ size: 50, from: 4 },{ size: 10, from: 4 }] },{ levels: [{ size: 50, from: 1, missing: ['a'] }] },{ levels: [{ size: .01, from: 1 }] }]) {
     assert.throws(() => parseResponse('map.json',data({ ...good, ...wrong })), JSON.stringify(wrong));
   }
+});
+
+test('a rounded size asks for no piece beyond the last one', t => {
+  const asked = [];
+  globalThis.Image = class { set src(v) { asked.push(v); } decode() { return new Promise(() => {}); } };
+  t.after(() => { delete globalThis.Image; });
+  // 768 pixels of 5 cm in pieces of 256.
+  const sets = tileSets([{ name: 'field-1', area: [0,0,768*.05,768*.05], levels: [{ size: 256*.05, from: 1 }] }],() => {});
+  const { waiting } = sets.load([0,0,40,40],4);
+  assert.equal(waiting, 9);
+  assert(asked.length && asked.every(src => /\/[0-2]_[0-2]\.webp$/.test(src)), String(asked));
 });
 
 test('the ruler measures length and area, and a position lands on its place', () => {
