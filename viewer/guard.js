@@ -10,17 +10,17 @@
   const LOCKED = 'The maps were locked.\u00a0 Reload this page to open it again.';
   const root = document.documentElement;
 
-  // Hide each element itself.  A child or an open dialog can set its own
-  // visibility, a transition can delay the change, and a new layout would
-  // move the map.
+  // A page may lay itself out while it is covered and ask which of its parts
+  // are visible.  Clear it instead, so neither its layout nor that answer
+  // changes.  Dialogs, popovers and full screen are drawn above the body and
+  // need the rule too.  Each has its own, because one unknown selector voids a list.
   const sheet = document.createElement('style');
-  sheet.textContent = ['', ' *', ' *::before', ' *::after', ' *::backdrop']
-    .map(part => 'html[data-map-hidden]' + part).join() +
-    '{visibility:hidden!important;transition:none!important}';
+  sheet.textContent = ['body', 'dialog', '[popover]', ':fullscreen', '::backdrop'].map(part =>
+    `html[data-map-hidden] ${part}{opacity:0!important;transition:none!important}`).join('');
   document.head.append(sheet);
   const note = document.createElement('div');
   note.setAttribute('role','status');
-  note.style.cssText = 'visibility:visible!important;position:fixed;inset:0;z-index:2147483647;' +
+  note.style.cssText = 'position:fixed;inset:0;z-index:2147483647;' +
     'display:grid;place-items:center;padding:24px;text-align:center;' +
     'font:18px/1.5 system-ui,sans-serif;color:#163528;background:#f4f6ed';
 
@@ -30,7 +30,9 @@
 
   function hide() {
     if ('mapHidden' in root.dataset) return;
+    // Keep keys, search and screen readers out as well.
     focused = document.activeElement;
+    if (document.body) document.body.inert = true;
     note.textContent = '';
     root.append(note);
     root.dataset.mapHidden = '';
@@ -39,6 +41,7 @@
     opened = true;
     delete root.dataset.mapHidden;
     note.remove();
+    if (document.body) document.body.inert = false;
     if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
     focused = undefined;
   }

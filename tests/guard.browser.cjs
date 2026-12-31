@@ -13,12 +13,15 @@ const viewer = name => readFileSync(join(__dirname,'..','viewer',name),'utf8');
 const link = '<p><a id="lockMaps" href="/lock">Lock Maps</a></p>';
 const pages = {
   report: `<!doctype html><html><head><script src="/map/guard.js"></script>
-    <script>signal = document.documentElement.dataset.mapGuard; born = Math.random()</script></head>
+    <script>signal = document.documentElement.dataset.mapGuard; born = Math.random()</script>
+    <style>dialog, h1 { transition: opacity 9s } h1 { opacity: 1 }</style></head>
     <body style="height:3000px"><h1>Example Report</h1><canvas width="300" height="200"></canvas>
-    <p style="visibility:visible;transition:visibility 9s">Example figures</p><input aria-label="Search">${link}
-    <dialog><p style="visibility:visible">Example details</p></dialog></body></html>`,
+    <p>Example figures</p><input aria-label="Search">${link}
+    <dialog><p>Example details</p></dialog>
+    <script>seen = getComputedStyle(document.querySelector('h1')).visibility</script></body></html>`,
   map: viewer('index.html').replace('<h2>Reading The Map</h2>', link + '$&'),
   entry: '<!doctype html><title>Entry</title><label>PIN <input id="pin"></label>',
+  blank: '<!doctype html><style>html { background: #f4f6ed }</style>',
   gone: '<!doctype html><script>location.replace("/report")</script>',
 };
 const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','guard.js']
@@ -73,7 +76,7 @@ async function start(t, init) {
     if (host.locked) return pathname.startsWith('/map/') ? route.fulfill({ status: 401 }) : html(pages.entry);
     if (pathname === '/map/map.json') return route.fulfill({ json: map });
     if (modules[pathname]) return route.fulfill({ contentType: mime[pathname.split('.').pop()], body: modules[pathname] });
-    if (pathname === '/report') return html(pages.report);
+    if (pathname === '/report' || pathname === '/blank') return html(pages[pathname.slice(1)]);
     if (pathname === '/meadow') return html(pages.map);
     return route.abort();
   });
@@ -92,16 +95,18 @@ async function start(t, init) {
     await uncovered(other);
     return other;
   }
-  return { host, tab, beside };
+  return { host, tab, beside, opened: () => context.waitForEvent('page') };
 }
 
 const state = page => page.evaluate(() => {
-  const see = (el, part) => getComputedStyle(el,part).visibility === 'visible';
+  // The body's opacity does not reach an open dialog, which is drawn above it.
+  const clear = el => getComputedStyle(el).opacity === '0' ||
+    !el.matches(':modal') && el !== document.documentElement && clear(el.parentElement);
   const all = [...document.querySelectorAll('body, body *')];
   return {
     front: document.visibilityState === 'visible',
-    shown: all.filter(el => see(el)).length,
-    backdrops: all.filter(el => el.open && el.matches('dialog') && see(el,'::backdrop')).length,
+    shown: all.filter(el => !clear(el)).length,
+    backdrops: all.filter(el => el.matches(':modal') && getComputedStyle(el,'::backdrop').opacity !== '0').length,
     note: document.querySelector('html > [role=status]')?.textContent,
     // An open dialog takes the note out of hit testing.
     top: document.querySelector('dialog:modal') ? 'status' : document.elementFromPoint(9,9)?.getAttribute('role'),
@@ -183,9 +188,20 @@ test('a returning tab resumes the same view only after a fresh answer', async t 
   await page.evaluate(() => document.querySelector('dialog').showModal());
   await other.bringToFront();
   await covered(page);
+  const again = gate();
+  host.access = async () => { await again.wait; return 204; };
   await page.bringToFront();
+  await front(page);
+  await covered(page);
+  // Not one pixel of the page or its dialog may differ from an empty page.
+  const clip = { x: 0, y: 0, width: 400, height: 400 };
+  const picture = await page.screenshot({ clip });
+  again.open();
   await uncovered(page);
   assert.equal(await page.getByText('Example details').isVisible(),true);
+  assert(!picture.equals(await page.screenshot({ clip })));
+  const blank = await tab('/blank',false);
+  assert(picture.equals(await blank.screenshot({ clip })));
   assert.equal(await page.evaluate(() => born),before[0]);
   assert.deepEqual(host.errors,[]);
 });
@@ -238,9 +254,18 @@ test('a stalled lock stays a lock until somebody opens a fresh page', async t =>
 });
 
 test('the lock link opened in a new tab locks the page it came from too', async t => {
-  const { host, tab } = await start(t);
+  const { host, tab, opened } = await start(t);
   const page = await tab('/report?photo=2022');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const next = opened();
   await page.locator('#lockMaps').click({ modifiers: ['ControlOrMeta'] });
+  await entry(await next);
+  assert(host.locked);
+  // The browser decides which of the two tabs is in front.
+  await covered(page);
+  answer.open();
+  await page.bringToFront();
   await entry(page);
   assert.equal(page.url(),'https://map.invalid/report?photo=2022');
   assert.deepEqual(host.errors,[]);
@@ -251,8 +276,9 @@ test('a page is covered from the start until its first answer', async t => {
   const answer = gate();
   host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
   const page = await tab('/report',false);
-  assert.equal(await page.evaluate(() => signal),'ready');
   await covered(page);
+  // The page can still measure itself while it is covered.
+  assert.deepEqual(await page.evaluate(() => [signal,seen]),['ready','visible']);
   // Another tab locked the maps between this document and its script.
   host.locked = true;
   answer.open();
