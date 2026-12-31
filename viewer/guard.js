@@ -28,11 +28,15 @@
   let turn = 0, ended = false, opened = false, locking = false, printing = false, told = false;
   let focused, channel;
 
+  // Keep keys, search and screen readers out as well.
+  function seal() {
+    if (!document.body || document.body.inert) return;
+    focused = document.activeElement;
+    document.body.inert = true;
+  }
   function hide() {
     if ('mapHidden' in root.dataset) return;
-    // Keep keys, search and screen readers out as well.
-    focused = document.activeElement;
-    if (document.body) document.body.inert = true;
+    seal();
     note.textContent = '';
     root.append(note);
     root.dataset.mapHidden = '';
@@ -148,7 +152,9 @@
     if (!told || (await ask() !== 'open' && mine === turn)) check();
   });
 
-  // A lock may have come between this document and its script.
+  // A lock may have come between this document and its script.  The body
+  // follows later, with whatever the page put the focus on.
   check();
+  addEventListener('DOMContentLoaded',() => { if ('mapHidden' in root.dataset) seal(); });
   root.dataset.mapGuard = 'ready';
 })();

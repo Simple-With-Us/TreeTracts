@@ -5,7 +5,8 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync } = require('node:fs');
+const { rm } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -20,8 +21,11 @@ const pages = {
     <body style="height:3000px"><h1>Example Report</h1><canvas width="300" height="200"></canvas>
     <p>Example figures</p><input aria-label="Search">${link}
     <dialog><p>Example details</p></dialog>
-    <script>seen = getComputedStyle(document.querySelector('h1')).visibility</script></body></html>`,
-  map: viewer('index.html').replace('<h2>Reading The Map</h2>', link + '$&'),
+    <script>seen = getComputedStyle(document.querySelector('h1')).visibility;
+      if (location.search === '?focus') document.querySelector('input').focus();</script></body></html>`,
+  // The shared map with what a host adds when it protects the map too.
+  map: viewer('index.html').replace('<head>','$&<script src="/map/guard.js"></script>')
+    .replace('<h2>Reading The Map</h2>', link + '$&'),
   entry: '<!doctype html><title>Entry</title><label>PIN <input id="pin"></label>',
   blank: '<!doctype html><style>html { background: #f4f6ed }</style>',
   gone: '<!doctype html><script>location.replace("/report")</script>',
@@ -71,11 +75,14 @@ async function start(t, init) {
     '--disable-backgrounding-occluded-windows','about:blank'],{ stdio: ['ignore','ignore','pipe'] });
   const closed = new Promise(resolve => child.on('exit',resolve));
   t.after(async () => {
-    child.kill('SIGKILL');
+    // Killing it outright leaves helpers that still write to the profile.
+    child.kill();
+    const late = setTimeout(() => child.kill('SIGKILL'),5000);
     await closed;
+    clearTimeout(late);
     server.close();
     server.closeAllConnections();
-    rmSync(folder,{ recursive: true, force: true, maxRetries: 5 });
+    await rm(folder,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const address = await new Promise((resolve, reject) => {
     let text = '';
@@ -293,6 +300,38 @@ test('a page is covered from the start until its first answer', async t => {
   host.locked = true;
   answer.open();
   await entry(page);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('nothing on a covered page takes keys before the first yes', async t => {
+  const { host, tab } = await start(t);
+  let answer = gate();
+  host.access = async () => { await answer.wait; return 204; };
+  const page = await tab('/report?focus',false);
+  const active = () => page.evaluate(() => document.activeElement.tagName);
+  await covered(page);
+  assert.equal(await active(),'BODY');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('oak');
+  assert.equal(await page.evaluate(() => {
+    document.querySelector('a').focus();
+    return document.activeElement.tagName + document.querySelector('input').value;
+  }),'BODY');
+  answer.open();
+  await uncovered(page);
+  assert.equal(await active(),'INPUT');
+  await page.keyboard.type('elm');
+  assert.equal(await page.locator('input').inputValue(),'elm');
+
+  // The same for a tab that opens in the background.
+  const [back] = await Promise.all([page.waitForEvent('popup'),page.evaluate(() => { open('/report?focus'); })]);
+  await uncovered(back);
+  answer = gate();
+  await back.reload();
+  await page.bringToFront();
+  await when(back,() => document.visibilityState === 'hidden');
+  await covered(back);
+  assert.equal(await back.evaluate(() => document.body.inert),true);
   assert.deepEqual(host.errors,[]);
 });
 

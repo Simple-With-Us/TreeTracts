@@ -12,7 +12,7 @@ The optional browser checks use an existing Playwright installation with Chromiu
 
 ## Open Tabs And Lock Maps
 
-Load `guard.js` as a plain script first in the head of every protected page, including a report that the shared map only links to.  It needs a 204 from `/map/access` while the browser is unlocked and a lock link with the id `lockMaps`.  Serve it like the other modules, only to an unlocked browser.
+Load `guard.js` as a plain script first in the head of every protected page, such as a report that the shared map only links to.  The shared map page doesn't load it, because a host may serve that page to anyone.  A host that protects the map as well adds the script there.  It needs a 204 from `/map/access` while the browser is unlocked and a lock link with the id `lockMaps`.  Serve it only to an unlocked browser.
 
 The guard covers a page until its first 204 and again when its tab goes to the background.  On return it asks for access and shows the same view only after a fresh 204.  A lock in one tab hides every other tab of the same origin at once, including a visible second window.  Those tabs open again only as a fresh page, even if the lock stalls on its way to the host.  A refusal reloads the same address, so the entry page keeps the query and fragment.  Without a connection or a working host the page stays hidden with a note, keeps its view in memory and asks again with growing pauses while it is visible.  If the browser blocks both local storage and broadcast channels, a visible window learns of a lock when it gets the focus.
 

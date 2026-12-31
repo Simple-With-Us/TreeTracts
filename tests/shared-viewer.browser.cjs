@@ -22,9 +22,9 @@ const map = {
   sources: 'Fictional map', credits: 'Example', aerialLabel: 'Aerial example',
   terrainLabel: 'Example terrain', flowLabel: 'Estimated flow', waterLabel: 'Example shorelines',
 };
-const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','guard.js']
+const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs']
   .map(name => [name,readFileSync(join(__dirname,'..','viewer',name))]));
-const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript', js: 'text/javascript' };
+const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 
 test('only an explicit local selection can show a protected report', async t => {
   const browser = await chromium.launch();
@@ -199,8 +199,6 @@ async function fixturePage(t, viewport, serveMap) {
     if (origin !== 'https://map.invalid') return route.abort();
     if (pathname === '/map/access' || pathname === '/map/map.json') return serveMap(route, pathname);
     const key = pathname === '/meadow' ? 'index.html' : pathname.slice(5);
-    // The guard asks for access on its own and has its own suite.
-    if (key === 'guard.js') return route.fulfill({ contentType: mime.js, body: '' });
     if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
     return route.abort();
   });
