@@ -415,3 +415,132 @@ test('fit uses the canvas width when the tools have no layout box', async t => {
   assert(withoutTools > withTools+30);
   assert(Math.abs(withoutTools-(390-48)) <= 8, `unexpected full-width fit: ${withoutTools}`);
 });
+
+test('public entrances fit a tract and navigate to the protected report only on click', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 800, height: 640 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  const tract = [[900,0],[960,0],[960,100],[900,100]];
+  const data = {
+    ...map,
+    properties: { ...map.properties, meadow: { ...map.properties.meadow, rings: [...map.properties.meadow.rings, tract] } },
+    entrances: [
+      { path: 'Orchard', property: 'meadow' }, { path: 'West', property: 'meadow', ring: 1, title: 'Tract 2' },
+      { path: 'Creek', property: 'creek' }, { path: 'Creeks', property: 'creek' }, { path: 'Hill', property: 'hill' },
+    ],
+    parcels: { label: 'ExampleCAD', source: 'Fictional appraisal lines', rings: [[[915,20],[945,20],[945,80],[915,80]]] },
+  };
+  const origin = 'https://map.invalid';
+  const privileged = [], errors = [];
+  let requests = 0, forwarding = '';
+  page.on('pageerror', e => errors.push(e.message));
+  const html = assets.get('index.html').toString().replace('<html lang="en">',
+    '<html lang="en" data-public-map data-report-path="/meadow/report/">');
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    requests++;
+    if (url.origin !== origin) return route.abort();
+    if (['/map/access', '/map/report', '/meadow/report/'].includes(path)) {
+      privileged.push([path, route.request().isNavigationRequest()]);
+      return route.fulfill({ status: 403, contentType: 'text/html', body: 'Protected report' });
+    }
+    if (path === '/map/map.json') return route.fulfill({ json: data });
+    if (path.startsWith('/map/')) {
+      const key = path.slice(5);
+      if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+      return route.abort();
+    }
+    return route.fulfill({ contentType: 'text/html', body: html.replace('<html ', '<html ' + forwarding) });
+  });
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  async function selected(title, reportVisible) {
+    await page.waitForFunction(value => !document.querySelector('main').hidden &&
+      document.querySelector('#selection').textContent === value, title);
+    assert.equal(await page.locator('#open').isVisible(), reportVisible);
+  }
+  const canvas = page.locator('canvas');
+  const bitmap = () => canvas.evaluate(async c => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return c.toDataURL();
+  });
+
+  await page.goto(origin + '/');
+  await selected('Show All', false);
+  await page.goto(origin + '/cReEks');
+  await selected('Creek', false);
+  await click('Hill');
+  await selected('Hill', false);
+  await click('Creek');
+  await selected('Creek', false);
+  assert.equal(new URL(page.url()).pathname, '/Creek');
+  await click('Meadow');
+  await selected('Meadow', true);
+  assert.equal(new URL(page.url()).pathname, '/Orchard');
+  const wholeMeadow = await bitmap();
+
+  await page.goto(origin + '/wEsT/');
+  await selected('Tract 2', true);
+  assert.equal(await page.locator('nav [aria-pressed=true]').count(), 0);
+  assert.match(await page.locator('#scale').textContent(), /^\d+ ft$/);
+  const parcels = page.getByRole('checkbox', { name: /ExampleCAD/i });
+  await parcels.uncheck();
+  const fitted = await bitmap();
+  assert.notEqual(fitted, wholeMeadow);
+  await parcels.check();
+  assert.notEqual(await bitmap(), fitted);
+  assert.match(await page.locator('#caption').textContent(), /ExampleCAD/);
+  await click('Map Key');
+  await page.getByText('ExampleCAD: Fictional appraisal lines').waitFor();
+  await parcels.uncheck();
+  await canvas.press('ArrowRight');
+  assert.notEqual(await bitmap(), fitted);
+  await page.locator('#fit').click();
+  assert.equal(await bitmap(), fitted);
+  await click('Show All');
+  await selected('Show All', false);
+  assert.equal(page.url(), origin + '/');
+  assert.notEqual(await bitmap(), fitted);
+  await page.goBack();
+  await selected('Tract 2', true);
+  assert.equal(await bitmap(), fitted);
+  assert.deepEqual(privileged, []);
+  await page.locator('#open').click();
+  await page.waitForURL(origin + '/meadow/report/');
+  assert.deepEqual(privileged, [['/meadow/report/', true]]);
+
+  // Zooming out ends where the last neighbor is in view.
+  data.parcels.rings.push([[4000,0],[4100,0],[4100,90]]);
+  await page.goto(origin + '/West');
+  await selected('Tract 2', true);
+  for (let i = 0; i < 12; i++) await page.locator('#minus').click();
+  assert.equal(await page.locator('#scale').textContent(), '0.2 mi');
+
+  // A view kept by the browser needs no new answer from the host.
+  const kept = await bitmap(), asked = requests;
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  assert.equal(await bitmap(), kept);
+  assert.equal(requests, asked);
+
+  delete data.parcels;
+  await page.goto(origin + '/West');
+  await selected('Tract 2', true);
+  assert.equal(await page.locator('#parcels').isVisible(), false);
+  await page.goto(origin + '/unknown');
+  await page.getByText(/Map unavailable/).waitFor();
+  assert.equal(await page.locator('main').isVisible(), false);
+
+  // The host sends an old saved link on.  The map must not load meanwhile.
+  forwarding = 'data-forwarding ';
+  let loads = 0;
+  page.on('request', request => { loads += request.url().endsWith('/map/map.json'); });
+  await page.goto(origin + '/West');
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('main').isVisible(), false);
+  assert.equal(loads, 0);
+  assert.deepEqual(privileged, [['/meadow/report/', true]]);
+  assert.deepEqual(errors, []);
+});

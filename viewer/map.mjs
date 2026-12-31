@@ -1,4 +1,6 @@
-import { fitView, moveView, mapSelection, resolveView, parseResponse } from './shared-map.mjs';
+import {
+  fitView, moveView, mapSelection, resolveEntrance, resolveView, parseResponse,
+} from './shared-map.mjs';
 import { renderer } from './render.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -6,11 +8,14 @@ const canvas = $('canvas'), main = $('main'), status = $('#status');
 const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 const inputs = [...document.querySelectorAll('#layers input')];
 const pointers = new Map();
-let model, selection, paint, outlines, view, hit, loaded;
+let model, selection, paint, outlines, extent, place, view, hit, loaded;
 let epoch = 0, pending, frame, minimum, tap;
 let viewSize, autoFit = true, printing = false;
-const legacy = document.documentElement.dataset.legacyRoot;
-const options = { cache: 'no-store', credentials: 'same-origin', redirect: 'error' };
+const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
+// Without this mark the page asks for access before it loads or shows anything.
+const isPublic = publicMap !== undefined;
+const waiting = isPublic ? 'Loading map…' : 'Checking access…';
+const options = { cache: isPublic ? 'no-cache' : 'no-store', credentials: 'same-origin', redirect: 'error' };
 
 async function read(name, signal) {
   const response = await fetch('/map/' + name, { ...options, signal });
@@ -38,10 +43,11 @@ function conceal() {
   pending?.abort();
   pointers.clear(); tap = undefined;
   selection?.select(null);
+  place = null;
   dismiss();
   main.hidden = true;
   status.hidden = false;
-  status.textContent = 'Checking access…';
+  status.textContent = waiting;
   hit = view = viewSize = undefined;
   printing = false;
   canvas.width = canvas.height = 0;
@@ -55,16 +61,26 @@ function redraw() {
   if (!view || main.hidden || printing) return;
   const { width, height } = viewport();
   if (!width || !height) return;
-  hit = paint(view, layers(), width, height);
+  hit = paint(view, layers(), width, height, tract());
   $('#north span').style.transform = 'rotate(' + view.angle + 'rad)';
-  const base = 10 ** Math.floor(Math.log10(85 / view.scale));
-  const meters = [5,2,1].map(n => n*base).find(n => n*view.scale <= 85) ?? base;
-  $('#scale').style.width = meters*view.scale + 'px';
-  $('#scale').textContent = meters >= 1000 ? meters/1000 + ' km' : meters + ' m';
+  // Up to a quarter mile in feet, beyond it in miles.
+  const [unit, meters] = 85/view.scale < 402 ? ['ft',.3048] : ['mi',1609.344];
+  const most = 85 / (view.scale*meters), base = 10 ** Math.floor(Math.log10(most));
+  const length = [5,2,1].map(n => n*base).find(n => n <= most) ?? base;
+  $('#scale').style.width = length*meters*view.scale + 'px';
+  $('#scale').textContent = Number(length.toPrecision(1)).toLocaleString('en-US') + ' ' + unit;
 }
 function schedule() {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(redraw);
+}
+function tract() {
+  return place?.ring === undefined ? undefined : place;
+}
+// A tract only narrows the view.  Everything around it stays on the map.
+function fitted(area) {
+  if (!tract()) return fitView(outlines,selection.target,area);
+  return fitView(new Map([[place.property,[outlines.get(place.property)[place.ring]]]]),place.property,area);
 }
 // Keep a moved map anchored under the center, even when only a caption wraps.
 // The initial selection and an explicit Fit still use the full available area.
@@ -75,9 +91,9 @@ function resize() {
   // Keep the entire canvas for painting.  Fit ends at the left of the tools.
   const tools = $('#tools');
   const available = { ...size, width: tools.offsetParent ? Math.max(1, tools.offsetLeft) : size.width };
-  minimum = fitView(outlines,null,available).scale;
+  minimum = fitView(extent,null,available).scale;
   if (autoFit || !view || !viewSize) {
-    view = fitView(outlines,selection.target,available);
+    view = fitted(available);
   } else {
     view = {
       ...view,
@@ -96,9 +112,9 @@ function fit() {
 }
 function show() {
   const target = selection.target;
-  const name = model.properties[target]?.title ?? 'Show All';
+  const name = place?.title ?? model.properties[target]?.title ?? 'Show All';
   for (const button of document.querySelectorAll('nav button')) {
-    button.setAttribute('aria-pressed',String(button.dataset.id === (target ?? '')));
+    button.setAttribute('aria-pressed',String(!tract() && button.dataset.id === (target ?? '')));
   }
   $('#open').hidden = target !== model.reportOwner;
   $('#selection').textContent = name;
@@ -107,8 +123,24 @@ function show() {
   main.hidden = false;
   fit();
 }
+function entrance(data, id) {
+  return data.entrances.find(e => e.property === id && e.ring === undefined);
+}
+function go(next) {
+  dismiss();
+  place = next;
+  selection.select(place?.property ?? null);
+  show();
+}
 function choose(slug) {
   if (main.hidden) return;
+  if (isPublic) {
+    // A fresh address leaves out what belonged to an older link.
+    const next = slug === null ? null : entrance(model,slug);
+    history.pushState(null,'','/' + (next?.path ?? ''));
+    go(next);
+    return;
+  }
   const url = new URL(location.href);
   if (slug === null) url.searchParams.set('view','all');
   else {
@@ -116,9 +148,7 @@ function choose(slug) {
     url.searchParams.delete('view');
   }
   history.pushState(null,'',url);
-  dismiss();
-  selection.select(slug);
-  show();
+  go(slug === null ? null : { property: slug });
 }
 function captions() {
   const active = layers(), values = [];
@@ -128,11 +158,15 @@ function captions() {
   if (active.flow) values.push(model.flowLabel ?? 'Estimated flow');
   if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
   if (active.water) values.push(model.waterLabel);
+  if (active.parcels && model.parcels) values.push(model.parcels.label);
   $('#caption').textContent = values.join(' · ') || 'Property outlines';
 }
 
 async function prepare() {
   const data = await read('map.json');
+  if (isPublic && !Object.keys(data.properties).every(id => entrance(data,id))) {
+    throw new TypeError('A property has no entrance');
+  }
   const draw = await renderer(canvas,data);
   const shapes = new Map(Object.entries(data.properties).map(([id,item]) => [id,item.rings]));
   const state = mapSelection(shapes,data.reportOwner,{
@@ -155,38 +189,59 @@ async function prepare() {
   $('nav').replaceChildren(...controls);
   $('#credits').textContent = data.credits;
   $('#sources').textContent = data.sources;
+  extent = shapes;
+  if (data.parcels) {
+    const { label, source, rings } = data.parcels;
+    $('#parcel-layer span').textContent = $('#parcel-note b').textContent = label;
+    $('#parcel-note span').textContent = source;
+    $('#parcel-layer').hidden = $('#parcel-note').hidden = false;
+    // Zooming out reaches the last neighbor.  No property has an empty name.
+    extent = new Map([...shapes,['',rings]]);
+  }
   model = data; paint = draw; selection = state; outlines = shapes;
   captions();
 }
 
-// A kept page already has a decoded map.  Hide it synchronously on exit and
-// require a fresh, explicit grant before exposing any of it on restoration.
+function arrive() {
+  const all = new URL(location.href).searchParams.get('view') === 'all';
+  if (isPublic) return go(all ? null : resolveEntrance(location.pathname,model.entrances));
+  const slug = resolveView(location.pathname,outlines,legacy);
+  go(all ? null : { property: slug });
+}
+// A kept protected page already has a decoded map.  Hide it synchronously on
+// exit and require a fresh, explicit grant before exposing any of it on
+// restoration.  A public map has nothing to hide and keeps its view.
 async function enter() {
   conceal();
   const ticket = epoch;
   pending = new AbortController();
   try {
-    const access = await fetch('/map/access',{ ...options, signal: pending.signal });
-    if (ticket !== epoch) return;
-    if (access.status !== 204) throw new Error('Locked');
+    if (!isPublic) {
+      const access = await fetch('/map/access',{ ...options, signal: pending.signal });
+      if (ticket !== epoch) return;
+      if (access.status !== 204) throw new Error('Locked');
+    }
     // Share an in-flight load, but never cache a failed map across a return.
     await (loaded ??= prepare().catch(error => {
       loaded = undefined;
       throw error;
     }));
     if (ticket !== epoch) return;
-    const slug = resolveView(location.pathname,outlines,legacy);
-    selection.select(new URL(location.href).searchParams.get('view') === 'all' ? null : slug);
-    show();
+    arrive();
   } catch {
     if (ticket !== epoch) return;
     conceal();
-    status.textContent = 'Map unavailable.  Check access and reopen the link.';
+    status.textContent = isPublic ? 'Map unavailable.  Check the link and reload the page.' :
+      'Map unavailable.  Check access and reopen the link.';
   }
 }
 
 $('#open').onclick = async () => {
   dismiss();
+  if (isPublic) {
+    location.assign(reportPath);
+    return;
+  }
   const ticket = epoch;
   try { await selection.openReport(); }
   catch {
@@ -278,7 +333,7 @@ window.addEventListener('beforeprint', () => {
   const size = viewport();
   if (!size.width || !size.height) return;
   printing = true;
-  paint(fitView(outlines,selection.target,size), layers(), size.width, size.height);
+  paint(fitted(size), layers(), size.width, size.height, tract());
 });
 function restoreScreen() {
   if (!printing) return;
@@ -291,6 +346,30 @@ window.matchMedia('print').addEventListener('change', event => {
   if (!event.matches) restoreScreen();
 });
 window.addEventListener('popstate',enter);
-window.addEventListener('pagehide',conceal);
-window.addEventListener('pageshow',event => { if (event.persisted) enter(); });
-enter();
+if (isPublic) {
+  $('#lock').hidden = false;
+  // Tell open report tabs what guard.js listens for.  They cover themselves at
+  // once, before the host has answered.  Say it again on the way out, for a tab
+  // that was opened meanwhile.
+  const name = 'map-locked';
+  let channel, locking = false;
+  try { channel = new BroadcastChannel(name); } catch { /* unsupported */ }
+  const tell = () => {
+    try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    channel?.postMessage(name);
+  };
+  for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
+    if (event.button === 2) return;
+    locking = true;
+    tell();
+  });
+  window.addEventListener('pagehide',() => {
+    if (locking) tell();
+    locking = false;
+  });
+} else {
+  window.addEventListener('pagehide',conceal);
+  window.addEventListener('pageshow',event => { if (event.persisted) enter(); });
+}
+// The host may be sending an old saved link on to the report.
+if (forwarding === undefined) enter();

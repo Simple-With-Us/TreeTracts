@@ -26,6 +26,9 @@ const pages = {
   // The shared map with what a host adds when it protects the map too.
   map: viewer('index.html').replace('<head>','$&<script src="/map/guard.js"></script>')
     .replace('<h2>Reading The Map</h2>', link + '$&'),
+  // The same page as anyone gets it.  It only links to the report.
+  open: viewer('index.html').replace('<html ','<html data-public-map data-report-path="/report" ')
+    .replace('/_tt/logout','/lock'),
   entry: '<!doctype html><title>Entry</title><label>PIN <input id="pin"></label>',
   blank: '<!doctype html><style>html { background: #f4f6ed }</style>',
   gone: '<!doctype html><script>location.replace("/report")</script>',
@@ -35,6 +38,7 @@ const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript', js: 'text/javascript' };
 const map = {
   properties: { meadow: { title: 'Meadow', color: '#eebb35', rings: [[[0,0],[90,0],[90,120],[0,120]]] } },
+  entrances: [{ path: 'Orchard', property: 'meadow' }],
   reportOwner: 'meadow', rasters: [], features: [], ponds: [], sources: 'Fictional map', credits: 'Example',
   aerialLabel: 'Aerial', terrainLabel: 'Terrain', flowLabel: 'Flow', waterLabel: 'Water',
 };
@@ -58,9 +62,11 @@ async function start(t, init) {
       host.locked = true;
       return send(200,mime.html,pages.gone);
     }
-    if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
+    if (pathname === '/Orchard') return send(200,mime.html,pages.open);
+    if (modules[pathname] && pathname !== '/map/guard.js') return send(200,mime[pathname.split('.').pop()],modules[pathname]);
     if (pathname === '/map/map.json') return send(200,'application/json',JSON.stringify(map));
-    if (modules[pathname]) return send(200,mime[pathname.split('.').pop()],modules[pathname]);
+    if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
+    if (pathname === '/map/guard.js') return send(200,mime.js,modules[pathname]);
     if (pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
     if (pathname === '/meadow') return send(200,mime.html,pages.map);
     return send(404,'text/plain');
@@ -287,6 +293,31 @@ test('the lock link opened in a new tab locks the page it came from too', async 
   assert.equal(await path(page),'/report?photo=2022');
   assert.deepEqual(host.errors,[]);
 });
+
+for (const modifiers of [[],['ControlOrMeta']]) {
+  test(`the public map ${modifiers.length ? 'locks from a new tab' : 'locks'} and hides an open report before the host answers`, async t => {
+    const { host, tab, beside } = await start(t);
+    const page = await tab('/Orchard',false);
+    await page.locator('main').waitFor();
+    const report = await beside(page,'/report#tract=3');
+    assert.deepEqual([(await state(page)).front,(await state(report)).front],[true,true]);
+    const asked = host.asked, slow = gate();
+    host.lock = () => slow.wait;
+    await page.getByRole('button',{ name: 'Map Key' }).click();
+    await page.getByRole('link',{ name: 'Lock Report' }).click({ modifiers, noWaitAfter: true });
+    await report.getByText(/were locked/).waitFor();
+    await covered(report);
+    // The public page itself never asked for access.
+    assert.equal(asked,1);
+    slow.open();
+    await entry(report);
+    assert.equal(await path(report),'/report#tract=3');
+    // Whoever has no access still gets the map.
+    const again = await tab('/Orchard',false);
+    await again.locator('main').waitFor();
+    assert.deepEqual(host.errors,[]);
+  });
+}
 
 test('a page is covered from the start until its first answer', async t => {
   const { host, tab } = await start(t);

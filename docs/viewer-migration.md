@@ -12,6 +12,15 @@ TreeTracts renamed `tests/farm_prepare_photos.py` to `tests/test_prepare_photos.
 python3 -B -m unittest discover -s tests -p test_prepare_photos.py -v
 ```
 
+## Public Map and Protected Report
+
+The [shared map](../viewer/README.md) is separate from the detailed report.  The report still comes from the release source above.  Before a host opens the map to everyone:
+
+- List every public file with its digest and serve only those without a PIN.  Look for measurements, positions and counts of trees, camera data, contact details and server paths in each of them.
+- Ask for the report and all of its files, at their current and older addresses, without a PIN.  Include HEAD, byte ranges and conditional requests.  Only the entry page may come back.
+- Open every entrance in mixed case, with and without a trailing slash, and check which land is in view.
+- Follow old saved links with their query and fragment through the PIN to the same view of the report.
+
 ## Before Switching the Publisher
 
 - Compare the viewer, packer, export generator, supporting scripts and browser tests with the same current source revision.  Check the Python dependencies, isolated browser dependencies and narrow layouts.  Record skipped cases separately.

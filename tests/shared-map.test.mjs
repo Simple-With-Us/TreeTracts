@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pondLayer } from '../viewer/ponds.mjs';
 import {
-  fitView, mapSelection, moveView, parseResponse, resolveView, toGround, toScreen,
+  fitView, mapSelection, moveView, parseResponse, resolveEntrance, resolveView, toGround, toScreen,
 } from '../viewer/shared-map.mjs';
 
 const rectangle = (x, y, w, h) => [[x,y], [x+w,y], [x+w,y+h], [x,y+h], [x,y]];
@@ -42,6 +42,33 @@ test('response validation normalizes absent layers and rejects malformed geometr
   assert.throws(() => parseResponse('report', { text: [] }));
   assert.throws(() => parseResponse('unknown', input));
   assert.deepEqual(parseResponse('report', { text: 'Example', other: 1 }), { text: 'Example' });
+});
+
+test('public entrances open a property, a named tract or everything, and nothing else', () => {
+  const parcel = { title: 'Meadow', color: '#117733', rings: [rectangle(0, 0, 50, 20), rectangle(60, 0, 50, 20)] };
+  const input = {
+    properties: { meadow: parcel, creek: { ...parcel, title: 'Creek' } }, reportOwner: 'meadow', credits: 'Example',
+    sources: 'Example', aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water',
+  };
+  const read = overrides => parseResponse('map.json', { ...input, ...overrides });
+  const whole = { path: 'Orchard', property: 'meadow' }, west = { path: 'West', property: 'meadow', ring: 1, title: 'Tract 2' };
+  assert.deepEqual(read().entrances, []);
+  const { entrances } = read({ entrances: [whole, west] });
+  for (const path of ['/West', '/wEST', '/west/']) assert.equal(resolveEntrance(path, entrances), entrances[1]);
+  assert.equal(resolveEntrance('/orchard', entrances), entrances[0]);
+  assert.equal(resolveEntrance('/', entrances), null);
+  for (const path of ['', '//', '/meadow', '/west/report', '/west%2F', '/constructor', undefined]) {
+    assert.throws(() => resolveEntrance(path, entrances));
+  }
+  for (const bad of [
+    { path: 'a/b' }, { path: '' }, { path: 'ORCHARD' }, { property: 'hill' }, { property: 'constructor' },
+    { ring: 2 }, { ring: -1 }, { ring: .5 }, { ring: null }, { title: ' ' }, { title: undefined }, { ring: undefined },
+  ]) assert.throws(() => read({ entrances: [whole, { ...west, ...bad }] }), undefined, JSON.stringify(bad));
+  const parcels = { label: 'ExampleCAD', source: 'Fictional lines', rings: [rectangle(0, 0, 9, 9)] };
+  assert.deepEqual(read({ parcels }).parcels, parcels);
+  for (const bad of [{ label: '' }, { source: undefined }, { rings: [] }, { rings: [[[0,0],[1,1]]] }]) {
+    assert.throws(() => read({ parcels: { ...parcels, ...bad } }), undefined, JSON.stringify(bad));
+  }
 });
 
 test('entry paths preserve the original URL and only select catalogued properties', () => {

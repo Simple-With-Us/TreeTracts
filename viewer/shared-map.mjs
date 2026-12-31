@@ -1,5 +1,5 @@
-// The protected host supplies the approved outlines in a common metre grid.
-// Treat a route as a camera choice only.  Server authorization applies to every asset.
+// The host supplies the approved outlines in a common metre grid.
+// Treat a route as a camera choice only.  A protected host authorizes every asset.
 const segment = /^\/([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)\/?$/;
 
 // These native browser modules have no package loader.  Check decoded JSON
@@ -66,8 +66,20 @@ export function parseResponse(name, body) {
   const ponds = collection(body, 'ponds', p => record(p) && text(p.id) && text(p.note) &&
     ['observed_water', 'uncertain_water'].includes(p.kind) && line(p.ring, 3));
   requireShape(new Set(ponds.map(p => p.id)).size === ponds.length);
+  const paths = new Set();
+  const entrances = collection(body, 'entrances', e => {
+    if (!record(e) || !text(e.path) || !segment.test('/' + e.path) || !Object.hasOwn(properties, e.property)) return false;
+    paths.add(e.path.toLowerCase());
+    // A tract needs its own name.  A whole property already has one.
+    return e.ring === undefined ? e.title === undefined :
+      Number.isSafeInteger(e.ring) && e.ring >= 0 && e.ring < properties[e.property].rings.length && text(e.title);
+  });
+  requireShape(paths.size === entrances.length);
+  const { parcels } = body;
+  requireShape(parcels == null || (record(parcels) && text(parcels.label) && text(parcels.source) &&
+    Array.isArray(parcels.rings) && parcels.rings.length > 0 && parcels.rings.every(r => line(r, 3))));
   return {
-    ...body, properties, ponds,
+    ...body, properties, ponds, entrances,
     features: collection(body, 'features', f => record(f) && text(f.kind) && text(f.note) && line(f.ring, 1)),
     rasters: collection(body, 'rasters', validRaster),
   };
@@ -79,6 +91,17 @@ export function resolveView(pathname, outlines, legacyRoot = null) {
   const slug = pathname === '/' ? legacyRoot : segment.exec(pathname)?.[1].toLowerCase();
   if (!slug || !outlines.has(slug)) throw new RangeError('Unknown map view');
   return slug;
+}
+
+// A public map opens at an entrance: a property, one of its tracts, or at the
+// root everything.  The first entrance of a whole property is its own address.
+export function resolveEntrance(pathname, entrances) {
+  if (typeof pathname !== 'string') throw new TypeError('Expected a pathname');
+  if (pathname === '/') return null;
+  const path = segment.exec(pathname)?.[1].toLowerCase();
+  const entrance = entrances.find(e => e.path.toLowerCase() === path);
+  if (!entrance) throw new RangeError('Unknown map entrance');
+  return entrance;
 }
 
 function rotate([x, y], angle) {
