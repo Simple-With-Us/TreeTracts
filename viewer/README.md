@@ -13,8 +13,9 @@ The host marks the HTML element of `index.html` and changes nothing else in the 
 - Leave the public mark empty or give it the value `true`.  Any other value keeps the page protected.
 - The page never asks `/map/access` and never loads the report.  Open Report goes to `data-report-path`, where the host asks for the PIN.  Put nothing into the public files that belongs behind it.
 - `entrances` in `map.json` lists the addresses.  Each has a `path` and a `property`.  A tract also has a `ring`, counted from 0 in the outlines of its property, and a `title`.  Write the path without a trailing slash.  Visitors may add one, and letter case doesn’t matter.
-- Every property needs an entrance without a ring.  The first one is the address that Show All uses when it leaves one of the property’s tracts.  The root shows everything.
-- The link alone decides what the map shows first, and no button leads to another property.  Show All stays with the link.  After a link to a property or one of its tracts it shows that whole property, and only at the root it shows every property.  The rest of the map stays in reach by zooming out or dragging.
+- Every property needs an entrance without a ring.  The root shows everything.
+- The link alone decides what the map shows first, and no button leads to another property.  Show All stays with the link.  After a link to a property or one of its tracts it shows that whole property, and only at the root it shows every property.  The address never changes, so loading the page again returns to the first view.  The rest of the map stays in reach by zooming out or dragging.
+- The page names no property, neither above nor below the map nor in the browser tab.  Only a tract shows its `title`.  Screen readers hear either name with the map.
 - A tract only sets the view.  Its outline is drawn stronger, and the rest of the map stays in reach.  Fit, print and Back return to the tract.
 - Lock Report in the map key leads to `/_tt/logout`.  It first tells other open windows, so a guarded report there hides at once.
 - A host that sends an old saved link on to the report sets `data-forwarding` before the map script runs.  The map then doesn’t load.
