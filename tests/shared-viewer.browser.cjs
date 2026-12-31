@@ -26,14 +26,15 @@ const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','rende
   .map(name => [name,readFileSync(join(__dirname,'..','viewer',name))]));
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 
-// Wait for a view.  The page names only a tract, the label for screen readers every view.
+// Wait for a view.  The page names only a tract, the label for screen readers every view.
+const tracts = new Set(['Tract 1','Tract 2']);
 function inView(page, title) {
   return page.waitForFunction(([title, name]) => {
     const label = document.querySelector('#selection');
     return !document.querySelector('main').hidden && label.textContent === name && label.hidden === !name &&
       document.querySelector('canvas').getAttribute('aria-label').startsWith(title + ' map.') &&
       document.title === (name || 'Property Map') + ' · TreeTracts';
-  }, [title === 'Show All' ? 'Property' : title, title.startsWith('Tract') ? title : '']);
+  }, [title === 'Show All' ? 'Property' : title, tracts.has(title) ? title : '']);
 }
 
 test('only an explicit local selection can show a protected report', async t => {
