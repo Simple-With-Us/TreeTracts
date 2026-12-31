@@ -72,31 +72,29 @@ test('only an explicit local selection can show a protected report', async t => 
   const request = page.waitForRequest('https://map.invalid/map/report');
   await click('Open Report');
   await request;
-  await click('Creek');
+  // A step within the page drops a report that is still on its way.
+  await page.evaluate(() => { location.hash = 'Tab4'; });
   release();
-  await ready('Creek');
+  await ready('Meadow');
   await page.goBack();
   await ready('Meadow');
   await page.goForward();
-  await ready('Creek');
+  await ready('Meadow');
   assert.equal(calls,1);
-  await click('Meadow');
   await click('Open Report');
   await page.getByText('Example result').waitFor();
   await page.locator('canvas').click({ position: { x: 200, y: 450 } });
   assert.equal(await page.getByText('Example result').isVisible(),true);
-  await click('Creek');
-  await ready('Creek');
   await click('Show All');
   await ready('Meadow');
-  assert.equal(page.url(),'https://map.invalid/meadow?photo=Old%2FKey#Tab3');
+  assert.equal(page.url(),'https://map.invalid/MeAdOw/?photo=Old%2FKey#Tab4');
   await page.goto('https://map.invalid/hill?view=all&photo=1');
   await ready('Show All');
-  await click('Creek');
-  await ready('Creek');
   await click('Show All');
   await ready('Show All');
-  assert.equal(page.url(),'https://map.invalid/creek?photo=1&view=all');
+  assert.equal(page.url(),'https://map.invalid/hill?view=all&photo=1');
+  await page.evaluate(() => { location.hash = 'Tab2'; });
+  await ready('Show All');
   locked = true;
   await page.goBack();
   await page.getByText(/Map unavailable/).waitFor();
@@ -374,7 +372,8 @@ test('a public map with a missing picture comes back without asking for anything
   page.on('pageerror', e => errors.push(e.message));
   const html = assets.get('index.html').toString().replace('<html ','<html data-public-map data-report-path="/meadow/report/" ');
   const data = { ...map, rasters: [['here.webp',[-300,-300,900,900]], ['gone.webp',[-300,-300,900,900]]],
-    entrances: [['Meadow','meadow'],['Creek','creek'],['Hill','hill']].map(([path, property]) => ({ path, property })) };
+    entrances: [{ path: 'West', property: 'meadow', ring: 0, title: 'Tract 1' },
+      ...['meadow','creek','hill'].map(id => ({ path: id, property: id }))] };
   await page.route('**/*', route => {
     const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
     if (origin !== 'https://map.invalid') return route.abort();
@@ -387,27 +386,27 @@ test('a public map with a missing picture comes back without asking for anything
   });
   const shows = (title, caption) => page.waitForFunction(([a, b]) => !document.querySelector('main').hidden &&
     document.querySelector('#selection').textContent === a && document.querySelector('#caption').textContent.startsWith(b), [title, caption]);
-  await page.goto('https://map.invalid/Meadow');
+  await page.goto('https://map.invalid/West');
+  await shows('Tract 1','A picture is missing');
+  await page.getByRole('button',{ name: 'Show All', exact: true }).click();
   await shows('Meadow','A picture is missing');
-  await page.getByRole('button',{ name: 'Creek', exact: true }).click();
-  await shows('Creek','A picture is missing');
   asked.length = 0;
   asked.push('/map/map.json');
   await page.goBack();
-  await shows('Meadow','A picture is missing');
+  await shows('Tract 1','A picture is missing');
   assert.deepEqual(asked,['/map/map.json','/map/gone.webp']);
   // The browser kept the page while another one was open.
   await Promise.all([page.waitForRequest('**/map/gone.webp'),page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   })]);
-  await shows('Meadow','A picture is missing');
+  await shows('Tract 1','A picture is missing');
   missing = false;
   await page.goForward();
-  await shows('Creek','Aerial example');
+  await shows('Meadow','Aerial example');
   assert.deepEqual(asked.slice(2),['/map/gone.webp','/map/gone.webp']);
   await page.goBack();
-  await shows('Meadow','Aerial example');
+  await shows('Tract 1','Aerial example');
   assert.equal(asked.length,4);
   assert.deepEqual(errors,[]);
 });
@@ -629,22 +628,24 @@ test('a tap opens the notes and keeps them open, also under the close button', a
   assert.equal(await info.getAttribute('aria-expanded'), 'false');
 });
 
-test('every property button and Show All stay in sight on a phone', async t => {
+test('the header names no property and stays in one row on a phone', async t => {
   const names = { meadow: 'Meadow Farm', creek: 'Orchard Property', hill: 'Hilltop Property' };
   const properties = Object.fromEntries(Object.entries(map.properties).map(([id, item]) => [id,{ ...item, title: names[id] }]));
   const page = await fixturePage(t, { width: 320, height: 568 }, (route, pathname) =>
     pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: { ...map, properties } }));
   await page.locator('main').waitFor();
-  assert.equal(await page.locator('#open').isVisible(), true);
+  assert.deepEqual(await page.locator('header > :visible').allTextContents(), ['Property Map','Show All','Open Report','Map Key']);
   // Upright, low, on its side with a notch at both ends, and tablets.
   for (const [width, height, notch] of [[320,700,0],[320,460,0],[412,400,0],[567,400,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
     [568,320,0],[812,375,47],[844,390,47],[768,1024,0],[834,1112,0],[1280,700,0]]) {
     await page.setViewportSize({ width, height });
     await page.locator('main').evaluate((el, px) => { el.style.paddingInline = px + 'px'; }, notch);
-    const [room, needed, high] = await page.locator('nav').evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight]);
+    const [room, needed, high] = await page.locator('header').evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight]);
     assert(needed <= room, `${needed} of ${room} pixels at ${width}`);
-    assert(high <= 44, `${high} pixels high at ${width}`);
-    assert((await page.locator('h1').evaluate(el => el.clientHeight)) < 40, `heading at ${width}`);
+    assert(high <= 56, `${high} pixels high at ${width}`);
+    const parts = await page.locator('header > *').evaluateAll(all => all.map(el => el.getBoundingClientRect()).map(r => [r.left, r.right, r.height]));
+    assert(parts.every(([left, right, tall], i) => tall && tall <= 40 && right <= width - notch && left >= (parts[i-1]?.[1] ?? notch)),
+      `${JSON.stringify(parts)} at ${width}`);
   }
 });
 
@@ -781,36 +782,39 @@ test('public entrances fit a tract and navigate to the protected report only on 
     return c.toDataURL();
   });
 
-  const pressed = () => page.locator('nav [aria-pressed=true]').allTextContents();
-  await page.goto(origin + '/');
-  await selected('Show All', false);
-  assert.deepEqual(await pressed(), ['Show All']);
-  const everything = await bitmap();
-  await click('Hill');
-  await selected('Hill', false);
-  assert.deepEqual(await pressed(), ['Hill']);
-  await page.reload();
-  await selected('Hill', false);
-  await click('Show All');
-  await selected('Show All', false);
-  assert.equal(page.url(), origin + '/');
-  assert.equal(await bitmap(), everything);
-  await page.goto(origin + '/cReEks');
-  await selected('Creek', false);
-  await click('Hill');
-  await selected('Hill', false);
-  await click('Creek');
-  await selected('Creek', false);
-  assert.equal(new URL(page.url()).pathname, '/Creek');
-  await click('Meadow');
+  // Which outlines are in view, by their exact colors.
+  const visible = () => canvas.evaluate(async (c, list) => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const pixels = new Uint32Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer), found = new Set(pixels);
+    const pixel = color => new Uint32Array(Uint8Array.from([...color.slice(1).match(/../g).map(x => parseInt(x,16)),255]).buffer)[0];
+    return list.filter(([, color]) => found.has(pixel(color))).map(([title]) => title);
+  }, Object.values(data.properties).map(item => [item.title,item.color]));
+
+  // The link decides what the map shows first, and no button names a property.
+  // Show All returns to that from anywhere, without another step for Back.
+  for (const [path, title, first] of [['/','Show All',['Meadow','Creek','Hill']],['/cReEks','Creek',['Creek']],['/HILL/','Hill',['Meadow','Hill']]]) {
+    await page.goto(origin + path);
+    await selected(title, false);
+    assert.deepEqual(await page.locator('header button:visible').allTextContents(), ['Show All','Map Key']);
+    assert.deepEqual(await visible(), first);
+    const start = await bitmap(), steps = await page.evaluate(() => history.length);
+    for (let i = 0; i < 12; i++) await page.locator('#minus').click();
+    assert.deepEqual(await visible(), ['Meadow','Creek','Hill']);
+    await canvas.press('ArrowRight');
+    assert.notEqual(await bitmap(), start);
+    await click('Show All');
+    await selected(title, false);
+    assert.equal(await bitmap(), start);
+    assert.equal(page.url(), origin + path);
+    assert.equal(await page.evaluate(() => history.length), steps);
+  }
+  await page.goto(origin + '/orchard');
   await selected('Meadow', true);
-  assert.equal(new URL(page.url()).pathname, '/Orchard');
   const wholeMeadow = await bitmap();
   assert.equal(await page.locator('#scale').textContent(), '200 ft');
 
-  await page.goto(origin + '/wEsT/');
+  await page.goto(origin + '/wEsT/?photo=Old%2FKey#Tab3');
   await selected('Tract 2', true);
-  assert.equal(await page.locator('nav [aria-pressed=true]').count(), 0);
   // The tract fills the map, and a printout as well.
   assert.equal(await page.locator('#scale').textContent(), '50 ft');
   const printed = () => canvas.evaluate(c => {
@@ -836,24 +840,15 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.equal(await printed(), paper);
   await page.locator('#fit').click();
   assert.equal(await bitmap(), fitted);
-  // Show All stays with the property of the link, also after a look at a neighbor.
+  // From a tract Show All goes to its whole property, also after a look around.
+  await canvas.press('ArrowRight');
   await click('Show All');
   await selected('Meadow', true);
   assert.equal(page.url(), origin + '/Orchard');
   assert.equal(await bitmap(), wholeMeadow);
-  assert.deepEqual(await pressed(), ['Meadow', 'Show All']);
-  await click('Creek');
-  await selected('Creek', false);
-  assert.deepEqual(await pressed(), ['Creek']);
   await page.reload();
-  await selected('Creek', false);
-  await click('Show All');
   await selected('Meadow', true);
   assert.equal(await bitmap(), wholeMeadow);
-  for (const title of ['Creek','Meadow']) {
-    await page.goBack();
-    await selected(title, title === 'Meadow');
-  }
   await page.goBack();
   await selected('Tract 2', true);
   assert.equal(await bitmap(), fitted);
