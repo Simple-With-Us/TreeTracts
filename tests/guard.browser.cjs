@@ -445,6 +445,21 @@ test('a lock by its address, without a click, hides a visible report too', async
   assert.deepEqual(host.errors,[]);
 });
 
+test('the page after a lock tells nobody while the access lasts', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const asked = host.asked;
+  await first.evaluate(() => { window.born = 'before'; });
+  const next = await beside(first,'/locked');
+  await uncovered(next);
+  assert.equal(await path(next),'/report');
+  await first.waitForTimeout(300);
+  await uncovered(first);
+  assert.equal(await first.evaluate(() => window.born),'before');
+  assert(host.asked >= asked+2);
+  assert.deepEqual(host.errors,[]);
+});
+
 test('a page that finds the access gone tells the others', async t => {
   const { host, tab, beside } = await start(t);
   const first = await tab('/report');
@@ -453,6 +468,85 @@ test('a page that finds the access gone tells the others', async t => {
   await first.evaluate(() => { dispatchEvent(new Event('focus')); });
   await entry(first);
   await entry(next);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('access that ends without a lock and comes back leaves the other tabs usable', async t => {
+  const { host, tab, beside } = await start(t);
+  const first = await tab('/report');
+  const next = await beside(first,'/report#tract=3');
+  const born = await next.evaluate(() => window.born);
+  const back = await tab('/report?photo=2022');
+  const kept = await back.evaluate(() => window.born);
+  await first.bringToFront();
+  await front(first);
+  await uncovered(first);
+  // Refused when the window gets the focus and when the page then checks.  After
+  // that the host answers 204 again.
+  const answers = [401,401];
+  host.access = async () => answers.shift() ?? 204;
+  await first.evaluate(() => { window.born = 'before'; dispatchEvent(new Event('focus')); });
+  await when(first,() => window.born !== 'before');
+  await uncovered(first);
+  await uncovered(next);
+  assert.equal(await next.evaluate(() => window.born),born);
+  await back.bringToFront();
+  await front(back);
+  await uncovered(back);
+  assert.equal(await back.evaluate(() => window.born),kept);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('reloading the page that was used to lock leaves a report opened since alone', async t => {
+  const { host, tab, opened } = await start(t);
+  const page = await tab('/report?photo=2022');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return host.locked ? 401 : 204; };
+  const next = opened();
+  await page.locator('#lockMaps').click({ modifiers: ['ControlOrMeta'] });
+  const other = await next;
+  await entry(other);
+  await other.bringToFront();
+  await front(other);
+  // Somebody enters the PIN there while the first page is still covered.
+  host.locked = false;
+  answer.open();
+  await other.goto(new URL('/report?photo=2023',page.url()).href);
+  await uncovered(other);
+  await page.bringToFront();
+  await page.getByText(/were locked/).waitFor();
+  await page.reload();
+  await uncovered(page);
+  await other.bringToFront();
+  await front(other);
+  await uncovered(other);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('an open dialog on a covered page takes no keys and gets them back', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab('/report');
+  await page.evaluate(() => {
+    const dialog = document.querySelector('dialog'), box = document.createElement('input');
+    box.id = 'inside';
+    dialog.append(box);
+    dialog.showModal();
+    box.focus();
+  });
+  await page.keyboard.type('oak');
+  const answer = gate();
+  host.access = async () => { await answer.wait; return 204; };
+  await page.evaluate(() => { dispatchEvent(new PageTransitionEvent('pageshow',{ persisted: true })); });
+  await covered(page);
+  await page.keyboard.type('elm');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('fir');
+  const facts = () => page.evaluate(() => [document.querySelector('#inside').value,document.activeElement.id]);
+  assert.deepEqual(await facts(),['oak','']);
+  answer.open();
+  await uncovered(page);
+  assert.deepEqual(await facts(),['oak','inside']);
+  assert.equal(await page.evaluate(() => document.querySelector('dialog').matches(':modal')),true);
   assert.deepEqual(host.errors,[]);
 });
 

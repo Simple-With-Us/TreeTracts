@@ -37,7 +37,9 @@ function reveal(panel, from) {
   panel.focus({ preventScroll: true });
 }
 function dismiss() {
-  if (document.activeElement?.closest('aside')) opener?.focus({ preventScroll: true });
+  // Leave the focus alone where it has moved on to another control.
+  const focused = document.activeElement ?? document.body;
+  if (focused === document.body || focused.closest('aside')) opener?.focus({ preventScroll: true });
   opener = undefined;
   selection?.closeReport();
   clearReport();
@@ -297,12 +299,17 @@ canvas.onwheel = e => {
   zoom(Math.exp(Math.min(1,Math.max(-1,-e.deltaY*.002))),[e.offsetX,e.offsetY]);
 };
 canvas.onkeydown = e => {
-  const delta = {ArrowUp: [0,64], ArrowDown: [0,-64], ArrowLeft: [64,0], ArrowRight: [-64,0]}[e.key];
+  // Small enough that a step can bring every feature into the reach of Enter.
+  const delta = {ArrowUp: [0,30], ArrowDown: [0,-30], ArrowLeft: [30,0], ArrowRight: [-30,0]}[e.key];
   if (delta) move([0,0],delta);
   else if (['+','='].includes(e.key)) zoom(1.6);
   else if (e.key === '-') zoom(1/1.6);
   else if (e.key === 'Home') fit();
-  else if (e.key === 'Enter') inspect(center());
+  else if (e.key === 'Enter') {
+    // The last step may still wait for its frame.
+    redraw();
+    inspect(center());
+  }
   else return;
   e.preventDefault();
 };
@@ -333,15 +340,22 @@ canvas.onpointermove = e => {
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
   if (pointers.delete(e.pointerId)) tap = undefined;
 };
-canvas.onpointerup = e => {
-  if (!pointers.delete(e.pointerId) || !tap) return;
+canvas.onpointerup = e => { pointers.delete(e.pointerId); };
+// After a tap a browser still sends the mouse events, and the click comes last.
+// A panel shown before them would lose the focus or take the click itself.
+canvas.onclick = () => {
   const point = tap;
   tap = undefined;
-  inspect(point);
+  if (point) inspect(point);
 };
 function inspect(point) {
   if (!hit) return;
   const notes = hit(point);
+  // On a protected map an empty spot must not close or stop a report.
+  if (!notes.length && !isPublic) {
+    $('#detail').hidden = true;
+    return;
+  }
   dismiss();
   for (const note of notes) {
     const p = document.createElement('p');

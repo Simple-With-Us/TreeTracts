@@ -9,10 +9,22 @@
   <script>
   // The host leads here after it has ended the access, however its lock address
   // was opened.  Tell every open report what guard.js listens for, then go on.
-  (() => {
+  // This page alone locks nothing, so it tells nobody while the access lasts or
+  // from inside another page.
+  (async () => {
+    if (window !== top) return;
     const name = 'map-locked';
-    try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
-    try { new BroadcastChannel(name).postMessage(name); } catch { /* unsupported */ }
+    let open = false;
+    try {
+      const { status } = await fetch('/map/access',{
+        cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(2000),
+      });
+      open = status === 204;
+    } catch { /* no answer, so better tell */ }
+    if (!open) {
+      try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+      try { new BroadcastChannel(name).postMessage(name); } catch { /* unsupported */ }
+    }
     location.replace('/');
   })();
   </script>

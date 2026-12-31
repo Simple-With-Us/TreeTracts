@@ -83,6 +83,8 @@ test('only an explicit local selection can show a protected report', async t => 
   await click('Meadow');
   await click('Open Report');
   await page.getByText('Example result').waitFor();
+  await page.locator('canvas').click({ position: { x: 200, y: 450 } });
+  assert.equal(await page.getByText('Example result').isVisible(),true);
   await click('Creek');
   await ready('Creek');
   await click('Show All');
@@ -364,10 +366,17 @@ test('keys open and close the notes and the map key, and a long name stays insid
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#detail').isVisible(), false);
   assert.equal(await active(), 'CANVAS');
-  await page.keyboard.press('ArrowRight');
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.keyboard.press('Enter');
+  // All in one frame, so Enter has to look at the moved map.
+  await page.locator('canvas').evaluate(el => {
+    for (const key of ['ArrowRight','ArrowRight','Enter']) el.dispatchEvent(new KeyboardEvent('keydown',{ key }));
+  });
   assert.equal(await page.locator('#detail').isVisible(), false);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await page.getByText('Example culvert, seen in 2026').waitFor();
+  assert.equal(await page.locator('#detail').evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+  await page.keyboard.press('Escape');
 
   const info = page.getByRole('button', { name: 'Map Key', exact: true });
   await info.focus();
@@ -379,6 +388,45 @@ test('keys open and close the notes and the map key, and a long name stays insid
   assert.equal(await page.locator('#key').isVisible(), false);
   assert.equal(await active(), 'info');
   assert.equal(await info.getAttribute('aria-expanded'), 'false');
+  // The focus returns from beyond the last control too, but not from another one.
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Escape');
+  assert.equal(await active(), 'info');
+  await page.keyboard.press('Enter');
+  await page.locator('#fit').focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#key').isVisible(), false);
+  assert.equal(await active(), 'fit');
+});
+
+test('a tap opens the notes and keeps them open, also under the close button', async t => {
+  const data = { ...map, features: [{ kind: 'portal', ring: [[154,60]], note: 'Example culvert, seen in 2026' }] };
+  const page = await fixturePage(t, { width: 390, height: 844 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: data }));
+  await page.locator('main').waitFor();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const bounds = await page.locator('canvas').boundingBox();
+  const middle = [bounds.x + bounds.width/2, bounds.y + bounds.height/2];
+  async function tapped([x, y]) {
+    await page.evaluate(() => { clicks = 0; addEventListener('click',() => { clicks++; },{ once: true }); });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => clicks);
+    await page.getByText('Example culvert, seen in 2026').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'detail');
+  }
+  await tapped(middle);
+  const close = await page.getByRole('button', { name: 'Close details' }).boundingBox();
+  await page.keyboard.press('Escape');
+  const corner = [close.x + close.width/2, close.y + close.height/2];
+  await page.mouse.move(...middle);
+  await page.mouse.down();
+  await page.mouse.move(...corner, { steps: 3 });
+  await page.mouse.up();
+  assert.equal(await page.locator('#detail').isVisible(), false);
+  await tapped(corner);
 });
 
 test('every property button and Show All stay in sight on a phone', async t => {
@@ -387,11 +435,16 @@ test('every property button and Show All stay in sight on a phone', async t => {
   const page = await fixturePage(t, { width: 320, height: 568 }, (route, pathname) =>
     pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: { ...map, properties } }));
   await page.locator('main').waitFor();
-  for (const width of [320, 390, 430, 760]) {
-    await page.setViewportSize({ width, height: 700 });
-    const [room, needed, height] = await page.locator('nav').evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight]);
+  assert.equal(await page.locator('#open').isVisible(), true);
+  // Upright, on its side with a notch at both ends, and tablets.
+  for (const [width, height, notch] of [[320,700,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
+    [568,320,0],[812,375,47],[844,390,47],[768,1024,0],[834,1112,0],[1280,700,0]]) {
+    await page.setViewportSize({ width, height });
+    await page.locator('main').evaluate((el, px) => { el.style.paddingInline = px + 'px'; }, notch);
+    const [room, needed, high] = await page.locator('nav').evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight]);
     assert(needed <= room, `${needed} of ${room} pixels at ${width}`);
-    assert(height <= 44, `${height} pixels high at ${width}`);
+    assert(high <= 44, `${high} pixels high at ${width}`);
+    assert((await page.locator('h1').evaluate(el => el.clientHeight)) < 40, `heading at ${width}`);
   }
 });
 
@@ -553,11 +606,20 @@ test('public entrances fit a tract and navigate to the protected report only on 
   await selected('Meadow', true);
   assert.equal(new URL(page.url()).pathname, '/Orchard');
   const wholeMeadow = await bitmap();
+  assert.equal(await page.locator('#scale').textContent(), '200 ft');
 
   await page.goto(origin + '/wEsT/');
   await selected('Tract 2', true);
   assert.equal(await page.locator('nav [aria-pressed=true]').count(), 0);
-  assert.match(await page.locator('#scale').textContent(), /^\d+ ft$/);
+  // The tract fills the map, and a printout as well.
+  assert.equal(await page.locator('#scale').textContent(), '50 ft');
+  const printed = () => canvas.evaluate(c => {
+    window.dispatchEvent(new Event('beforeprint'));
+    const image = c.toDataURL();
+    window.dispatchEvent(new Event('afterprint'));
+    return image;
+  });
+  const paper = await printed();
   const parcels = page.getByRole('checkbox', { name: /ExampleCAD/i });
   assert.equal(await parcels.isChecked(), false);
   const fitted = await bitmap();
@@ -571,6 +633,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.doesNotMatch(await page.locator('#caption').textContent(), /ExampleCAD/);
   await canvas.press('ArrowRight');
   assert.notEqual(await bitmap(), fitted);
+  assert.equal(await printed(), paper);
   await page.locator('#fit').click();
   assert.equal(await bitmap(), fitted);
   // Show All stays with the property of the link, also after a look at a neighbor.
