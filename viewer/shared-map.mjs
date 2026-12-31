@@ -102,9 +102,11 @@ export function parseResponse(name, body) {
   // The heights in feet where the colors of the terrain begin and end.
   requireShape(numbers(terrainRange, 2) && terrainRange[0] < terrainRange[1]);
   requireShape(latlon == null || (numbers(latlon, 6) && latlon[1]*latlon[5] !== latlon[2]*latlon[4]));
-  const { owners } = parcels ?? {};
+  // A parcel names its outline, or all its outlines when it has several parts.
+  const { owners } = parcels ?? {}, validRings = list => Array.isArray(list) && list.length > 0 && new Set(list).size === list.length &&
+    list.every(ring => Number.isSafeInteger(ring) && ring >= 0 && ring < parcels.rings?.length);
   requireShape(owners == null || (record(owners) && text(owners.source) && text(owners.caption) && Array.isArray(owners.names) &&
-    owners.names.every(n => record(n) && text(n.name) && Number.isSafeInteger(n.ring) && n.ring >= 0 && n.ring < parcels.rings?.length)));
+    owners.names.every(n => record(n) && text(n.name) && (n.rings === undefined ? validRings([n.ring]) : n.ring === undefined && validRings(n.rings)))));
   requireShape(parcels == null || (record(parcels) && ['label', 'caption', 'source'].every(key => text(parcels[key])) &&
     (parcels.area == null || line(parcels.area, 3)) &&
     Array.isArray(parcels.rings) && parcels.rings.length > 0 && parcels.rings.every(r => line(r, 3))));
@@ -112,7 +114,8 @@ export function parseResponse(name, body) {
     ...body, properties, ponds, entrances, terrainRange,
     features: collection(body, 'features', f => record(f) && text(f.kind) && text(f.note) && line(f.ring, 1)),
     rasters: collection(body, 'rasters', validRaster),
-    tiles: collection(body, 'tiles', validTiles),
+    tiles: collection(body, 'tiles', set => validTiles(set) && (set.base === undefined ||
+      (!set.under && !holdsHeights(set.base) && body.rasters?.some(([name]) => name === set.base)))),
   };
 }
 

@@ -1323,6 +1323,61 @@ test('only photo pieces on the screen are loaded, sharper ones closer up, and a 
   assert.deepEqual(errors, []);
 });
 
+test('a photo that fades out at its edge fades the same on every level', async t => {
+  const errors = [];
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  page.on('pageerror', e => errors.push(e.message));
+  // The photo is solid in the west and lets half of the ground through in the east, in
+  // the picture and in both levels of its pieces.
+  const half = (x, y, size) => ({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${x} ${y} ${size} ${size}">
+    <rect width="200" height="400" fill="#f00"/><rect x="200" width="200" height="400" fill="#f00" opacity=".5"/></svg>` });
+  const set = { name: 'field-1', base: 'base.webp', area: [0,0,400,400], levels: [{ size: 200, from: .1 },{ size: 100, from: 1.5 }] };
+  let tiles = [set];
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
+    if (origin !== 'https://map.invalid') return route.abort();
+    if (pathname === '/map/access') return route.fulfill({ status: 204 });
+    if (key === 'map.json') return route.fulfill({ json: { ...layered, features: [], rasters: [['base.webp',[0,0,400,400]]], tiles } });
+    if (key === 'base.webp') return route.fulfill(half(0,0,400));
+    const piece = /^tiles\/field-1\/(\d)\/(\d)_(\d)/.exec(key);
+    if (piece) return route.fulfill(half(piece[2]*(200>>piece[1]),piece[3]*(200>>piece[1]),200>>piece[1]));
+    if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+    return route.fulfill({ contentType: 'text/html', body: assets.get('index.html') });
+  });
+  // How solid the photo is on both sides of the middle, where joints of every level
+  // meet.  Only the line between the halves is left out.
+  const solid = async clicks => {
+    await page.goto('https://map.invalid/meadow');
+    await photoLine(page,'Aerial example');
+    await page.locator('#only').click();
+    for (let i = 0; i < clicks; i++) await page.locator('#plus').click();
+    await page.waitForLoadState('networkidle');
+    await photoLine(page,'Aerial example');
+    return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const c = document.querySelector('canvas'), g = c.getContext('2d'), y = c.height >> 1;
+      const alpha = (...part) => [...g.getImageData(...part).data].filter((_, i) => i % 4 === 3);
+      const row = alpha(0,y,c.width,1), x = row.findIndex((a, i) => i > 150 && row[i-5] === 255 && row[i+5] < 250);
+      const range = left => {
+        const all = alpha(left,y-140,140,280);
+        return [Math.min(...all),Math.max(...all)];
+      };
+      resolve([range(x-150),range(x+10)]);
+    }))));
+  };
+  for (const clicks of [0,3]) {
+    const [west, east] = await solid(clicks);
+    assert.deepEqual(west, [255,255], clicks + ' steps closer');
+    assert(east[0] >= 126 && east[1] <= 130, clicks + ' steps closer: ' + east);
+  }
+  // Pieces that don’t say which picture they refine lie on top of it instead.
+  tiles = [{ ...set, base: undefined }];
+  assert((await solid(3))[1][0] > 180);
+  assert.deepEqual(errors, []);
+});
+
 test('the ruler and the location stay on the page', async t => {
   const outside = [];
   const browser = await chromium.launch();

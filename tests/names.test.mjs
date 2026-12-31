@@ -74,6 +74,27 @@ test('two owners of one outline share its label, and an outline without a name s
   assert.deepEqual(g.text, ['First Owner','Second Owner']);
 });
 
+test('a parcel in several parts gets one label, in a part that has room on the screen', () => {
+  const rings = [square(0,0,60,20),square(100,0,300),square(2000,0,500),square(500,0,300)];
+  const layer = nameLayer(rings,[{ rings: [0,1,2], name: 'Example Owner' },{ ring: 3, name: 'Example Owner' }]);
+  const x = camera => draw(layer,camera).shown.map(s => Math.floor((s.x-camera.ox)/camera.scale/100));
+  // The largest part is off the screen.  A second parcel of the same owner has a label of its own.
+  const near = x(view);
+  assert.equal(near.length, 2);
+  assert(near[0] >= 1 && near[0] < 4 && near[1] >= 5 && near[1] < 8, String(near));
+  // With both in view the name stays where it was, and moves once that part has left.
+  const wide = { ...view, scale: .4 };
+  assert.equal(x(wide).filter(v => v < 5 || v >= 20).length, 1);
+  assert(x(wide).some(v => v < 4));
+  assert.deepEqual(x({ ...view, ox: -1900 }).map(v => v >= 20 && v < 25), [true]);
+  assert(x(wide).some(v => v >= 20));
+  // Too small a part is passed over.
+  assert.deepEqual(draw(nameLayer(rings,[{ rings: [0,1], name: 'Example Owner' }])).shown.length, 1);
+  // Two records of the same parts share one label.
+  const both = draw(nameLayer(rings,[{ rings: [1,2], name: 'First Owner' },{ rings: [2,1], name: 'Second Owner' }]));
+  assert.deepEqual(both.shown.map(s => s.name), ['First Owner / Second Owner']);
+});
+
 test('small outlines wait for more room, one owner isn’t repeated close by, and names end with the area', () => {
   const rings = [square(0,0,60,20),square(100,0,150),square(260,0,150)];
   const names = rings.map((_, ring) => ({ ring, name: ring ? 'Example Owner' : 'Tiny Parcel' }));
@@ -109,8 +130,9 @@ test('map data ties each owner name to one outline', () => {
     credits: 'Example', sources: 'Example', aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water',
     parcels: { label: 'CAD', caption: 'Lines', source: 'Example', rings: [ring,ring], owners: { caption: 'Names 2026', source: 'Example', names } },
   });
-  parseResponse('map.json',data([{ ring: 1, name: 'Example Owner' }]));
-  for (const wrong of [{ ring: 2, name: 'Example Owner' },{ ring: -1, name: 'Example Owner' },{ ring: 0, name: ' ' },{ name: 'Example Owner' }]) {
+  parseResponse('map.json',data([{ ring: 1, name: 'Example Owner' },{ rings: [0,1], name: 'Example Owner' }]));
+  for (const wrong of [{ ring: 2, name: 'Example Owner' },{ ring: -1, name: 'Example Owner' },{ ring: 0, name: ' ' },{ name: 'Example Owner' },
+    ...[[],[0,0],[0,2],['0'],0].map(rings => ({ rings, name: 'Example Owner' })),{ ring: 0, rings: [0,1], name: 'Example Owner' }]) {
     assert.throws(() => parseResponse('map.json',data([wrong])));
   }
 });
@@ -119,12 +141,14 @@ test('photo pieces need an area, rising sharpness and a plain name', () => {
   const data = set => ({
     properties: { meadow: { title: 'Meadow', color: '#112233', rings: [square(0,0,10)] } }, reportOwner: 'meadow',
     credits: 'Example', sources: 'Example', aerialLabel: 'Photo', terrainLabel: 'Terrain', waterLabel: 'Water', tiles: [set],
+    rasters: [['field.webp',[0,0,100,100]],['terrain-2017.png',[0,0,100,100]]],
   });
   const good = { name: 'field-2026', area: [0,0,100,100], levels: [{ size: 50, from: 1, missing: ['0_1'] },{ size: 10, from: 4 }] };
   parseResponse('map.json',data(good));
   parseResponse('map.json',data({ ...good, matrix: [.5,0,0,.5,9,9] }));
   parseResponse('map.json',data({ ...good, under: true }));
-  for (const wrong of [{ name: '../field' },{ under: 'yes' },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
+  parseResponse('map.json',data({ ...good, base: 'field.webp' }));
+  for (const wrong of [{ name: '../field' },{ under: 'yes' },{ base: 'other.webp' },{ base: 'terrain-2017.png' },{ base: 'field.webp', under: true },{ area: [0,0,0,100] },{ levels: [] },{ matrix: [1,1,1,1,0,0] },
     { levels: [{ size: 50, from: 4 },{ size: 10, from: 4 }] },{ levels: [{ size: 50, from: 1, missing: ['a'] }] },{ levels: [{ size: .01, from: 1 }] }]) {
     assert.throws(() => parseResponse('map.json',data({ ...good, ...wrong })), JSON.stringify(wrong));
   }

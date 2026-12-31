@@ -66,7 +66,7 @@ function layouts(g, name) {
   return found.map(({ rows }) => rows);
 }
 
-// The owners of one outline share a label, each on lines of its own.
+// The owners of the same ground share a label, each on lines of its own.
 function forms(g, list) {
   const all = list.map(name => layouts(g,name));
   return Array.from({ length: Math.max(...all.map(l => l.length)) }, (_, i) => {
@@ -92,15 +92,24 @@ const holds = (outline, box) => inside(outline,(box[0]+box[2])/2,(box[1]+box[3])
 
 const touch = (a, b, gap = 4) => a[0] < b[2]+gap && a[2] > b[0]-gap && a[1] < b[3]+gap && a[3] > b[1]-gap;
 
-// A name also stays inside the area, where the lines are drawn.
+// A parcel gets one label, also when it has several parts.  A name also stays inside
+// the area, where the lines are drawn.
 export function nameLayer(rings, names, area) {
   const owners = new Map();
-  for (const { ring, name } of names) owners.set(ring,[...owners.get(ring) ?? [],name]);
-  const items = [...owners].map(([index, list]) => {
-    const ring = rings[index], xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
-    return { ring, list, name: list.join(' / '), box: [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)] };
+  for (const { ring, rings: all = [ring], name } of names) {
+    const key = [...all].sort((a,b) => a-b).join();
+    if (!owners.has(key)) owners.set(key,{ all, list: [] });
+    owners.get(key).list.push(name);
+  }
+  const items = [...owners.values()].map(({ all, list }) => {
+    const parts = all.map(index => {
+      const ring = rings[index], xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+      const box = [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
+      return { ring, box, size: (box[2]-box[0])*(box[3]-box[1]) };
+    });
+    return { list, name: list.join(' / '), parts: parts.sort((a,b) => b.size-a.size) };
   });
-  items.sort((a,b) => (b.box[2]-b.box[0])*(b.box[3]-b.box[1]) - (a.box[2]-a.box[0])*(a.box[3]-a.box[1]));
+  items.sort((a,b) => b.parts[0].size - a.parts[0].size);
 
   // ground is the part of the map on the screen, taken the rectangles of labels
   // that are there already.  Adds the rectangle of each name to them.
@@ -113,11 +122,12 @@ export function nameLayer(rings, names, area) {
     // A second set of places for a parcel larger than the screen, on a grid that
     // doubles with the zoom.
     const grid = 2**Math.ceil(Math.log2(90/view.scale)), shown = [];
-    for (const item of items) {
-      const { ring, box } = item;
-      if (box[0] > ground[2] || box[1] > ground[3] || box[2] < ground[0] || box[3] < ground[1]) continue;
+    // A place for the name in one part of its parcel.
+    const place = (item, part) => {
+      const { ring, box } = part;
+      if (box[0] > ground[2] || box[1] > ground[3] || box[2] < ground[0] || box[3] < ground[1]) return;
       // Too small on the screen for any name.
-      if (Math.max(box[2]-box[0],box[3]-box[1])*view.scale < 30) continue;
+      if (Math.max(box[2]-box[0],box[3]-box[1])*view.scale < 30) return;
       if (!item.forms) { g.font = font(PLAIN); item.forms = forms(g,item.list); }
       let outline;
       // room is the distance to the nearest side, where it is known.
@@ -130,26 +140,33 @@ export function nameLayer(rings, names, area) {
         outline ??= onScreen(ring);
         return holds(outline,b) && (!edge || holds(edge,b)) ? { x, y, b, rows, size } : undefined;
       };
-      item.places ??= places(ring,area);
+      part.places ??= places(ring,area);
       // One name for neighboring parcels of the same owner is enough until there is more room.
       const repeated = (x, y) => shown.some(s => s.name === item.name && Math.hypot(s.x-x,s.y-y) < 170);
-      if (item.places.length && repeated(...toScreen(view,item.places[0]))) continue;
+      if (part.places.length && repeated(...toScreen(view,part.places[0]))) return;
       const first = points => {
         for (const size of sizes) for (const form of item.forms) for (const point of points) {
           const found = fits(form,size,point);
           if (found) return { ...found, point };
         }
       };
-      let spot = first(item.places);
+      let spot = first(part.places);
       if (!spot && Math.max(box[2]-box[0],box[3]-box[1])*view.scale > Math.min(width,height)/2) {
         const [l, t, r, b] = [0,1,2,3].map(i => Math[i < 2 ? 'max' : 'min'](ground[i],box[i])), free = [];
         for (let y = Math.ceil(t/grid)*grid; y < b; y += grid) for (let x = Math.ceil(l/grid)*grid; x < r; x += grid) free.push([x,y]);
         // Where it was before the map moved, or else near the middle of the screen.
-        const from = item.last?.[2] === grid ? item.last : [(ground[0]+ground[2])/2,(ground[1]+ground[3])/2];
+        const from = part.last?.[2] === grid ? part.last : [(ground[0]+ground[2])/2,(ground[1]+ground[3])/2];
         free.sort((p,q) => Math.hypot(p[0]-from[0],p[1]-from[1]) - Math.hypot(q[0]-from[0],q[1]-from[1]));
         spot = first(free);
-        if (spot) item.last = [...spot.point,grid];
+        if (spot) part.last = [...spot.point,grid];
       }
+      return spot;
+    };
+    for (const item of items) {
+      // The part that had the name before the map moved, then the largest one.
+      const order = item.part ? [item.part,...item.parts.filter(part => part !== item.part)] : item.parts;
+      let spot;
+      for (const part of order) if ((spot = place(item,part))) { item.part = part; break; }
       if (!spot) continue;
       const { x, y, b, rows, size } = spot;
       taken.push(b);

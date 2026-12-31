@@ -293,6 +293,10 @@ export function renderer(canvas, data, changed = () => {}) {
       g.save(); draw(g); g.restore();
       return;
     }
+    apart(solid,draw);
+  }
+  // Draws on a sheet of its own first, and then the sheet.
+  function apart(solid, draw) {
     sheet ??= document.createElement('canvas').getContext('2d');
     if (sheet.canvas.width !== canvas.width || sheet.canvas.height !== canvas.height) {
       sheet.canvas.width = canvas.width; sheet.canvas.height = canvas.height;
@@ -332,7 +336,13 @@ export function renderer(canvas, data, changed = () => {}) {
     // The photo is the ground of everything, and terrain lies on it.
     const photo = images.filter(image => image.layer === 'photo'), terrain = images.filter(image => image.layer === 'relief');
     if (layers.photo) tiles.draw(g,ground,sharpness,true);
-    for (const { draw } of layers.photo ? photo : []) draw?.(g);
+    for (const { name, draw } of layers.photo ? photo : []) {
+      const finer = tiles.finer(ground,sharpness,name);
+      // The picture decides how solid the photo is, and sharper pieces only add detail.
+      // A photo that fades out at its edge then fades the same at every level.
+      if (draw && finer) apart(1,g => { draw(g); g.globalCompositeOperation = 'source-atop'; finer(g); });
+      else (draw ?? finer)?.(g);
+    }
     if (layers.photo) tiles.draw(g,ground,sharpness);
     layer(layers.relief,g => { for (const { draw } of terrain) draw?.(g); });
 
