@@ -1,10 +1,12 @@
 // Run with Node and an existing Playwright Chromium installation.
 // Playwright keeps every page it launches visible and focused.  These checks need real
 // background tabs and side-by-side windows, so they attach to a plain Chromium instead.
+// It can reach only the small server that each check starts on this machine.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const test = require('node:test');
@@ -26,23 +28,53 @@ const pages = {
 };
 const modules = Object.fromEntries(['map.css','map.mjs','shared-map.mjs','render.mjs','ponds.mjs','guard.js']
   .map(name => ['/map/' + name,viewer(name)]));
-const mime = { css: 'text/css', mjs: 'text/javascript', js: 'text/javascript' };
+const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript', js: 'text/javascript' };
 const map = {
   properties: { meadow: { title: 'Meadow', color: '#eebb35', rings: [[[0,0],[90,0],[90,120],[0,120]]] } },
   reportOwner: 'meadow', rasters: [], features: [], ponds: [], sources: 'Fictional map', credits: 'Example',
   aerialLabel: 'Aerial', terrainLabel: 'Terrain', flowLabel: 'Flow', waterLabel: 'Water',
 };
 
-// The host:  `locked` is its state, `access` answers one access question and `lock` ends a lock.
+// `locked` is the host's state.  `access` answers one question, or cuts it off
+// with 0.  `lock` ends when the lock reaches the host.
 async function start(t, init) {
+  const host = { locked: false, asked: 0, errors: [], lock: async () => {},
+    access: async () => host.locked ? 401 : 204 };
+  const server = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url,'http://localhost');
+    const send = (status, type, body) => response.writeHead(status,
+      { 'content-type': type, 'cache-control': 'no-store', connection: 'close' }).end(body);
+    if (pathname === '/map/access') {
+      host.asked++;
+      const status = await host.access();
+      return status ? send(status,'text/plain') : request.socket.destroy();
+    }
+    if (pathname === '/lock') {
+      await host.lock();
+      host.locked = true;
+      return send(200,mime.html,pages.gone);
+    }
+    if (host.locked) return pathname.startsWith('/map/') ? send(401,'text/plain') : send(200,mime.html,pages.entry);
+    if (pathname === '/map/map.json') return send(200,'application/json',JSON.stringify(map));
+    if (modules[pathname]) return send(200,mime[pathname.split('.').pop()],modules[pathname]);
+    if (pathname === '/report' || pathname === '/blank') return send(200,mime.html,pages[pathname.slice(1)]);
+    if (pathname === '/meadow') return send(200,mime.html,pages.map);
+    return send(404,'text/plain');
+  });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
   const folder = mkdtempSync(join(tmpdir(),'guard-'));
   const child = spawn(chromium.executablePath(),['--headless=new','--no-sandbox','--remote-debugging-port=0',
     '--user-data-dir=' + folder,'--no-first-run','--no-default-browser-check','--no-proxy-server',
-    '--host-resolver-rules=MAP * ~NOTFOUND','--disable-popup-blocking','--disable-backgrounding-occluded-windows','about:blank'],{ stdio: ['ignore','ignore','pipe'] });
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--disable-popup-blocking',
+    '--disable-backgrounding-occluded-windows','about:blank'],{ stdio: ['ignore','ignore','pipe'] });
   const closed = new Promise(resolve => child.on('exit',resolve));
   t.after(async () => {
     child.kill('SIGKILL');
     await closed;
+    server.close();
+    server.closeAllConnections();
     rmSync(folder,{ recursive: true, force: true, maxRetries: 5 });
   });
   const address = await new Promise((resolve, reject) => {
@@ -57,33 +89,10 @@ async function start(t, init) {
   const context = browser.contexts()[0];
   context.setDefaultTimeout(5000);
   if (init) await context.addInitScript(init);
-  const host = { locked: false, asked: 0, errors: [], lock: async () => {},
-    access: async () => host.locked ? 401 : 204 };
-  await context.route('**/*',async route => {
-    const { origin, pathname } = new URL(route.request().url());
-    const html = body => route.fulfill({ contentType: 'text/html', body });
-    if (origin !== 'https://map.invalid') return route.abort();
-    if (pathname === '/map/access') {
-      host.asked++;
-      const status = await host.access();
-      return (status ? route.fulfill({ status }) : route.abort()).catch(() => {});
-    }
-    if (pathname === '/lock') {
-      await host.lock();
-      host.locked = true;
-      return html(pages.gone);
-    }
-    if (host.locked) return pathname.startsWith('/map/') ? route.fulfill({ status: 401 }) : html(pages.entry);
-    if (pathname === '/map/map.json') return route.fulfill({ json: map });
-    if (modules[pathname]) return route.fulfill({ contentType: mime[pathname.split('.').pop()], body: modules[pathname] });
-    if (pathname === '/report' || pathname === '/blank') return html(pages[pathname.slice(1)]);
-    if (pathname === '/meadow') return html(pages.map);
-    return route.abort();
-  });
   async function tab(path, wait = true) {
     const page = await context.newPage();
     page.on('pageerror',error => host.errors.push(error.message));
-    await page.goto('https://map.invalid' + path);
+    await page.goto(base + path);
     if (wait) await uncovered(page);
     return page;
   }
@@ -128,6 +137,7 @@ const focus = page => page.evaluate(() => {
   return 'mapHidden' in document.documentElement.dataset;
 });
 const entry = page => page.locator('#pin').waitFor();
+const path = page => page.evaluate(() => location.pathname + location.search + location.hash);
 function gate() {
   let open;
   const wait = new Promise(resolve => { open = resolve; });
@@ -153,15 +163,15 @@ test('a lock hides every open tab before its next answer and keeps each address'
   await entry(first);
   await hidden(next);
   await covered(next);
-  assert.equal(next.url(),'https://map.invalid/meadow?view=all');
+  assert.equal(await path(next),'/meadow?view=all');
   await back.bringToFront();
   await front(back);
   await covered(back);
   answer.open();
   await entry(next);
   await entry(back);
-  assert.equal(next.url(),'https://map.invalid/meadow?view=all');
-  assert.equal(back.url(),'https://map.invalid/report?photo=2022#tract=3&layers=a,b');
+  assert.equal(await path(next),'/meadow?view=all');
+  assert.equal(await path(back),'/report?photo=2022#tract=3&layers=a,b');
   assert.deepEqual(host.errors,[]);
 });
 
@@ -246,7 +256,7 @@ test('a stalled lock stays a lock until somebody opens a fresh page', async t =>
   await covered(next);
   await next.reload();
   await uncovered(next);
-  assert.equal(next.url(),'https://map.invalid/report#tract=3');
+  assert.equal(await path(next),'/report#tract=3');
   slow.open();
   await entry(first);
   await entry(next);
@@ -267,7 +277,7 @@ test('the lock link opened in a new tab locks the page it came from too', async 
   answer.open();
   await page.bringToFront();
   await entry(page);
-  assert.equal(page.url(),'https://map.invalid/report?photo=2022');
+  assert.equal(await path(page),'/report?photo=2022');
   assert.deepEqual(host.errors,[]);
 });
 
@@ -341,7 +351,7 @@ for (const [name, failure] of [['a connection',0],['a working host',503]]) {
     await page.bringToFront();
     await uncovered(page);
     assert.equal(await page.evaluate(() => window.born),born);
-    assert.equal(page.url(),'https://map.invalid/report#tract=3');
+    assert.equal(await path(page),'/report#tract=3');
     assert.deepEqual(host.errors,[]);
   });
 }

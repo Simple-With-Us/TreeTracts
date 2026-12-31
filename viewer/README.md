@@ -18,7 +18,7 @@ The guard covers a page until its first 204 and again when its tab goes to the b
 
 The script sets `data-map-guard="ready"` on the HTML element once its listeners are in place.  A host can keep a page covered until then, so a script that fails to load leaves nothing on screen.  A hidden page also carries `data-map-hidden`.  Style neither attribute to show a page.  Covering a page changes neither its layout nor the computed `visibility` of its parts, so a page can still arrange itself meanwhile.  The guard only hides what is already open.  The host must still refuse every request after a lock.
 
-Run `node --test tests/guard.browser.cjs` with Playwright 1.65 or later and its full Chromium available to Node.  The suite starts its own Chromium with a temporary profile, so that background tabs and side-by-side windows are real.  It uses made-up pages and answers every request locally.  It does not cover a physical phone or a page restored by the browser’s own cache.
+Run `node --test tests/guard.browser.cjs` with Playwright 1.65 or later and its full Chromium available to Node.  The suite starts its own Chromium with a temporary profile, so that background tabs and side-by-side windows are real.  It uses made-up pages from a small server on this machine, and the browser can reach nothing else.  It does not cover a physical phone or a page restored by the browser’s own cache.
 
 ## Map Inputs
 
