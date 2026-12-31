@@ -7,8 +7,8 @@ const PLAIN = 11.5, LINE = 14, WIDEST = 128, LEAST = 8.5;
 const font = size => '600 ' + size + 'px "Segoe UI",system-ui,sans-serif';
 
 // The text grows slowly with the zoom, so it stays readable far out and never gets
-// huge.  The visitor's own size comes on top.
-export const textSize = (scale, own = 1) => PLAIN*own*Math.min(1.35,Math.max(.8,(scale/.5)**.18));
+// huge.  The visitor's own size comes on top, but no text gets too small to read.
+export const textSize = (scale, own = 1) => Math.max(7,PLAIN*own*Math.min(1.35,Math.max(.8,(scale/.5)**.18)));
 
 function inside(ring, x, y) {
   let odd = false;
@@ -134,15 +134,21 @@ export function nameLayer(rings, names, area) {
       // One name for neighboring parcels of the same owner is enough until there is more room.
       const repeated = (x, y) => shown.some(s => s.name === item.name && Math.hypot(s.x-x,s.y-y) < 170);
       if (item.places.length && repeated(...toScreen(view,item.places[0]))) continue;
-      let spot;
-      for (const size of sizes) for (const form of item.forms) for (const p of item.places) if ((spot ??= fits(form,size,p))) break;
+      const first = points => {
+        for (const size of sizes) for (const form of item.forms) for (const point of points) {
+          const found = fits(form,size,point);
+          if (found) return { ...found, point };
+        }
+      };
+      let spot = first(item.places);
       if (!spot && Math.max(box[2]-box[0],box[3]-box[1])*view.scale > Math.min(width,height)/2) {
         const [l, t, r, b] = [0,1,2,3].map(i => Math[i < 2 ? 'max' : 'min'](ground[i],box[i])), free = [];
         for (let y = Math.ceil(t/grid)*grid; y < b; y += grid) for (let x = Math.ceil(l/grid)*grid; x < r; x += grid) free.push([x,y]);
         // Where it was before the map moved, or else near the middle of the screen.
         const from = item.last?.[2] === grid ? item.last : [(ground[0]+ground[2])/2,(ground[1]+ground[3])/2];
         free.sort((p,q) => Math.hypot(p[0]-from[0],p[1]-from[1]) - Math.hypot(q[0]-from[0],q[1]-from[1]));
-        for (const form of item.forms) for (const p of free) if ((spot ??= fits(form,wish,p))) { item.last = [...p,grid]; break; }
+        spot = first(free);
+        if (spot) item.last = [...spot.point,grid];
       }
       if (!spot) continue;
       const { x, y, b, rows, size } = spot;

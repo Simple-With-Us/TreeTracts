@@ -32,6 +32,7 @@ test('response validation normalizes absent layers and rejects malformed geometr
   const grid = {width:8,height:4,matrix:[1,0,0,1,-1,0],spans:[[3,1,8]]};
   const rasters = [['tile.webp',null,grid]];
   assert.deepEqual(read({rasters}).rasters, rasters);
+  assert.deepEqual(read({ covered: [-100,-100,300,200] }).covered, [-100,-100,300,200]);
   for (const invalid of [
     { reportOwner: 'constructor' }, { properties: {} }, { flowLabel: 4 },
     { properties: { meadow: { ...parcel, rings: [[[0,0],[1,1],[0,Infinity]]] } } },
@@ -39,6 +40,8 @@ test('response validation normalizes absent layers and rejects malformed geometr
     { rasters: [['tile.webp',null,{...grid,spans:[[4,0,8]]}]] },
     { rasters: [['terrain.png',null,grid]] },
     { features: [{kind:'portal',ring:[],note:'Note'}] }, { ponds: [{}] },
+    // Covered ground has a size, reaches under every property and fills a screen.
+    { covered: [-100,-100,300] }, { covered: [0,-100,300,200] }, { covered: [-100,-100,300,100] }, { covered: [-100,-100,300,'200'] },
   ]) assert.throws(() => read(invalid));
   assert.throws(() => parseResponse('report', { text: [] }));
   assert.throws(() => parseResponse('unknown', input));

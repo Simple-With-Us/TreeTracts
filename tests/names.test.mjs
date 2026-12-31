@@ -54,6 +54,7 @@ test('names grow slowly with the zoom, shrink to fit a small lot and follow the 
   const far = textSize(.12), middle = textSize(.5), close = textSize(24);
   assert(far >= 9 && far < middle && middle < close && close < 16, String([far,middle,close]));
   assert.equal(textSize(24,2), close*2);
+  assert.equal(textSize(.12,.6), 7);
   const lot = nameLayer([square(20,20,30)],[{ ring: 0, name: 'Example Owner' }]);
   const sizes = [.8,1.8,2.2,8].map(scale => draw(lot,{ ...view, scale }).shown[0]?.size);
   assert.equal(sizes[0], undefined);
@@ -91,6 +92,13 @@ test('a name finds a place in a parcel much larger than the screen and holds sti
   const [a, b] = [first,moved].map(camera => draw(layer,camera).shown[0]);
   assert(a && b);
   assert.deepEqual([b.x-a.x,b.y-a.y], [-25,10]);
+  // It also stays when the place it had to avoid gets free.
+  const beside = nameLayer([square(0,0,5000)],[{ ring: 0, name: 'Example Owner' }]);
+  const [c, d] = [draw(beside,first,[[430,330,570,470]]),draw(beside,moved)].map(({ shown }) => shown[0]);
+  assert.deepEqual([d.x-c.x,d.y-c.y], [-25,10]);
+  // In a low gap it gets smaller.
+  const low = draw(layer,first,[[0,0,1000,385],[0,415,1000,800]]).shown[0];
+  assert(low && low.size < textSize(4), String(low?.size));
   assert.equal(places(square(0,0,100)).length > 1, true);
 });
 

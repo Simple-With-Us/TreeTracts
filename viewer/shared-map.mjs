@@ -94,8 +94,9 @@ export function parseResponse(name, body) {
   });
   requireShape(paths.size === entrances.length);
   const { parcels, latlon, covered, terrainRange = [315,395] } = body;
-  // Ground with a picture everywhere, as x, y, width and height.  Every property is on it.
-  requireShape(covered == null || (numbers(covered, 4) && covered[2] > 0 && covered[3] > 0 &&
+  // Ground with a picture everywhere, as x, y, width and height.  Every property is on it,
+  // and it fills a large screen even at the closest zoom.
+  requireShape(covered == null || (numbers(covered, 4) && covered[2] >= 200 && covered[3] >= 200 &&
     Object.values(properties).every(({ rings }) => rings.flat().every(([x, y]) =>
       x >= covered[0] && y >= covered[1] && x <= covered[0]+covered[2] && y <= covered[1]+covered[3]))));
   // The heights in feet where the colors of the terrain begin and end.
