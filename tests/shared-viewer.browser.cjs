@@ -468,7 +468,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
       { path: 'Orchard', property: 'meadow' }, { path: 'West', property: 'meadow', ring: 1, title: 'Tract 2' },
       { path: 'Creek', property: 'creek' }, { path: 'Creeks', property: 'creek' }, { path: 'Hill', property: 'hill' },
     ],
-    parcels: { label: 'ExampleCAD', source: 'Fictional appraisal lines', rings: [[[915,20],[945,20],[945,80],[915,80]]] },
+    parcels: { label: 'ExampleCAD', caption: 'ExampleCAD 2026, not a survey', source: 'Fictional appraisal lines', rings: [[[915,20],[945,20],[945,80],[915,80]]] },
   };
   const origin = 'https://map.invalid';
   const privileged = [], errors = [];
@@ -523,15 +523,16 @@ test('public entrances fit a tract and navigate to the protected report only on 
   assert.equal(await page.locator('nav [aria-pressed=true]').count(), 0);
   assert.match(await page.locator('#scale').textContent(), /^\d+ ft$/);
   const parcels = page.getByRole('checkbox', { name: /ExampleCAD/i });
-  await parcels.uncheck();
+  assert.equal(await parcels.isChecked(), false);
   const fitted = await bitmap();
   assert.notEqual(fitted, wholeMeadow);
   await parcels.check();
   assert.notEqual(await bitmap(), fitted);
-  assert.match(await page.locator('#caption').textContent(), /ExampleCAD/);
+  assert.match(await page.locator('#caption').textContent(), /ExampleCAD 2026, not a survey/);
   await click('Map Key');
   await page.getByText('ExampleCAD: Fictional appraisal lines').waitFor();
   await parcels.uncheck();
+  assert.doesNotMatch(await page.locator('#caption').textContent(), /ExampleCAD/);
   await canvas.press('ArrowRight');
   assert.notEqual(await bitmap(), fitted);
   await page.locator('#fit').click();
@@ -567,10 +568,28 @@ test('public entrances fit a tract and navigate to the protected report only on 
   delete data.parcels;
   await page.goto(origin + '/West');
   await selected('Tract 2', true);
-  assert.equal(await page.locator('#parcels').isVisible(), false);
+  await click('Map Key');
+  for (const part of ['#parcels','#parcel-note']) assert.equal(await page.locator(part).isVisible(), false);
   await page.goto(origin + '/unknown');
   await page.getByText(/Map unavailable/).waitFor();
   assert.equal(await page.locator('main').isVisible(), false);
+
+  // A property's own field cannot take the place of its name in the list.
+  data.properties.meadow.id = 'creek';
+  await page.goto(origin + '/West');
+  await selected('Tract 2', true);
+  assert.equal(await bitmap(), fitted);
+
+  // The browser keeps the first of two equal attributes.
+  forwarding = 'data-report-path="" ';
+  await page.goto(origin + '/West');
+  await page.getByText(/Map unavailable/).waitFor();
+  assert.equal(await page.locator('#open').isVisible(), false);
+  forwarding = 'data-public-map="false" ';
+  await page.goto(origin + '/West');
+  await page.getByText(/Check access/).waitFor();
+  assert.equal(await page.locator('main').isVisible(), false);
+  assert.deepEqual(privileged.splice(1), [['/map/access', false]]);
 
   // The host sends an old saved link on.  The map must not load meanwhile.
   forwarding = 'data-forwarding ';

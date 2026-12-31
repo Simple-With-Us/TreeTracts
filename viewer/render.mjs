@@ -194,7 +194,7 @@ export async function renderer(canvas, data) {
     return { name, draw, aerial: Boolean(grid) || name.endsWith('.webp') };
   }));
   const parcels = (data.parcels?.rings ?? []).map(ring => ({ bounds: box(ring), line: path(ring, true) }));
-  const items = Object.entries(data.properties).map(([id, item]) => ({ id, ...prepare(item) }));
+  const items = Object.entries(data.properties).map(([id, item]) => ({ ...prepare(item), id }));
   if (items.length) {
     // One fixed extent contains every 75 m coverage buffer, including its edge.
     const [left, top, right, bottom] = box(items.flatMap(item => [

@@ -13,7 +13,7 @@ let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
-const isPublic = publicMap !== undefined;
+const isPublic = publicMap === '' || publicMap === 'true';
 const waiting = isPublic ? 'Loading map…' : 'Checking access…';
 const options = { cache: isPublic ? 'no-cache' : 'no-store', credentials: 'same-origin', redirect: 'error' };
 
@@ -166,12 +166,13 @@ function captions() {
   if (active.flow) values.push(model.flowLabel ?? 'Estimated flow');
   if (active.lows) values.push(model.lowsLabel ?? 'Modeled low spots');
   if (active.water) values.push(model.waterLabel);
-  if (active.parcels && model.parcels) values.push(model.parcels.label);
+  if (active.parcels && model.parcels) values.push(model.parcels.caption);
   $('#caption').textContent = values.join(' · ') || 'Property outlines';
 }
 
 async function prepare() {
   const data = await read('map.json');
+  if (isPublic && !/^\/(?!\/)/.test(reportPath ?? '')) throw new TypeError('The report has no address');
   if (isPublic && !Object.keys(data.properties).every(id => entrance(data,id))) {
     throw new TypeError('A property has no entrance');
   }
@@ -364,23 +365,16 @@ window.addEventListener('popstate',enter);
 if (isPublic) {
   $('#lock').hidden = false;
   // Tell open report tabs what guard.js listens for.  They cover themselves at
-  // once, before the host has answered.  Say it again on the way out, for a tab
-  // that was opened meanwhile.
+  // once, before the host has answered.  When it has, locked.html tells them again.
   const name = 'map-locked';
-  let channel, locking = false;
+  let channel;
   try { channel = new BroadcastChannel(name); } catch { /* unsupported */ }
   const tell = () => {
     try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
     channel?.postMessage(name);
   };
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
-    if (event.button === 2) return;
-    locking = true;
-    tell();
-  });
-  window.addEventListener('pagehide',() => {
-    if (locking) tell();
-    locking = false;
+    if (event.button !== 2) tell();
   });
 } else {
   window.addEventListener('pagehide',conceal);

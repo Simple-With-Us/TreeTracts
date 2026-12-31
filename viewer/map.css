@@ -24,7 +24,7 @@ nav button[data-id=""]::before { display: none }
 nav { margin-right: auto }
 #layers { background: #f7f8f2; padding-block: 4px; gap: 8px; overflow-x: auto }
 label { gap: 6px; padding: 0 4px }
-#parcel-layer svg { width: 18px; height: 18px; flex: none; color: #604273 }
+#parcel-layer svg, #parcel-note svg { width: 18px; height: 18px; flex: none; vertical-align: -4px }
 input { accent-color: #166448; width: 17px; height: 17px; margin: 0 }
 #frame { position: relative; overflow: hidden; background: repeating-linear-gradient(130deg,#edf0e7 0 6px,#e6e9df 6px 7px) }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab }

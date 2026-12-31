@@ -61,12 +61,12 @@ test('public entrances open a property, a named tract or everything, and nothing
     assert.throws(() => resolveEntrance(path, entrances));
   }
   for (const bad of [
-    { path: 'a/b' }, { path: '' }, { path: 'ORCHARD' }, { property: 'hill' }, { property: 'constructor' },
+    { path: 'a/b' }, { path: '' }, { path: 'ORCHARD' }, { path: 'Orchards/' }, { property: 'hill' }, { property: 'constructor' },
     { ring: 2 }, { ring: -1 }, { ring: .5 }, { ring: null }, { title: ' ' }, { title: undefined }, { ring: undefined },
   ]) assert.throws(() => read({ entrances: [whole, { ...west, ...bad }] }), undefined, JSON.stringify(bad));
-  const parcels = { label: 'ExampleCAD', source: 'Fictional lines', rings: [rectangle(0, 0, 9, 9)] };
+  const parcels = { label: 'ExampleCAD', caption: 'ExampleCAD 2026, not a survey', source: 'Fictional lines', rings: [rectangle(0, 0, 9, 9)] };
   assert.deepEqual(read({ parcels }).parcels, parcels);
-  for (const bad of [{ label: '' }, { source: undefined }, { rings: [] }, { rings: [[[0,0],[1,1]]] }]) {
+  for (const bad of [{ label: '' }, { caption: undefined }, { source: undefined }, { rings: [] }, { rings: [[[0,0],[1,1]]] }]) {
     assert.throws(() => read({ parcels: { ...parcels, ...bad } }), undefined, JSON.stringify(bad));
   }
 });

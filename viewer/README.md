@@ -10,14 +10,15 @@ The host marks the HTML element of `index.html` and changes nothing else in the 
 <html lang="en" data-public-map data-report-path="/meadow/report/">
 ```
 
+- Leave the public mark empty or give it the value `true`.  Any other value keeps the page protected.
 - The page never asks `/map/access` and never loads the report.  Open Report goes to `data-report-path`, where the host asks for the PIN.  Put nothing into the public files that belongs behind it.
-- `entrances` in `map.json` lists the addresses.  Each has a `path` and a `property`.  A tract also has a `ring`, counted from 0 in the outlines of its property, and a `title`.  Letter case and a trailing slash don’t matter.
+- `entrances` in `map.json` lists the addresses.  Each has a `path` and a `property`.  A tract also has a `ring`, counted from 0 in the outlines of its property, and a `title`.  Write the path without a trailing slash.  Visitors may add one, and letter case doesn’t matter.
 - Every property needs an entrance without a ring.  The first one is the address that the property’s button uses.  The root shows everything.
 - A tract only sets the view.  Its outline is drawn stronger, and the rest of the map stays in reach.  Fit, print and Back return to the tract.
 - Lock Report in the map key leads to `/_tt/logout`.  It first tells other open windows, so a guarded report there hides at once.
 - A host that sends an old saved link on to the report sets `data-forwarding` before the map script runs.  The map then doesn’t load.
 
-`parcels` in `map.json` adds an optional layer of property lines with its own checkbox, off at first.  It has a `label` for the checkbox, a `source` for the map key and `rings`.  Give the date and say in the source that the lines are not a survey.  The lines are drawn below the outlines of the mapped properties, and zooming out ends where the last of them is in view.  Supply outlines only, without names of owners.
+`parcels` in `map.json` adds an optional layer of property lines with its own checkbox, off at first.  It has a `label` for the checkbox, a `caption` for the line below the map, a `source` for the map key and `rings`.  Give the date in the caption and say there that the lines are not a survey, because a printout shows only the caption.  Keep their source out of the general `sources` and `credits`, so it goes when the layer goes.  The lines are drawn below the outlines of the mapped properties, and zooming out ends where the last of them is in view.  Supply outlines only, without names of owners.
 
 ## PIN Page
 

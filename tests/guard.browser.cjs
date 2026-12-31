@@ -328,6 +328,16 @@ for (const modifiers of [[],['ControlOrMeta']]) {
     // Whoever has no access still gets the map.
     const again = await tab('/Orchard',false);
     await again.locator('main').waitFor();
+    // The lock belongs to its click.  Leaving the map later locks nobody out.
+    host.locked = false;
+    await report.reload();
+    await uncovered(report);
+    const questions = host.asked;
+    await page.goto(again.url());
+    await page.locator('main').waitFor();
+    await new Promise(resolve => setTimeout(resolve,300));
+    assert.equal(host.asked,questions);
+    assert.equal(await report.evaluate(() => 'mapHidden' in document.documentElement.dataset),false);
     assert.deepEqual(host.errors,[]);
   });
 }

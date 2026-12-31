@@ -68,7 +68,8 @@ export function parseResponse(name, body) {
   requireShape(new Set(ponds.map(p => p.id)).size === ponds.length);
   const paths = new Set();
   const entrances = collection(body, 'entrances', e => {
-    if (!record(e) || !text(e.path) || !segment.test('/' + e.path) || !Object.hasOwn(properties, e.property)) return false;
+    if (!record(e) || !text(e.path) || !segment.test('/' + e.path) || e.path.endsWith('/') ||
+        !Object.hasOwn(properties, e.property)) return false;
     paths.add(e.path.toLowerCase());
     // A tract needs its own name.  A whole property already has one.
     return e.ring === undefined ? e.title === undefined :
@@ -76,7 +77,7 @@ export function parseResponse(name, body) {
   });
   requireShape(paths.size === entrances.length);
   const { parcels } = body;
-  requireShape(parcels == null || (record(parcels) && text(parcels.label) && text(parcels.source) &&
+  requireShape(parcels == null || (record(parcels) && ['label', 'caption', 'source'].every(key => text(parcels[key])) &&
     Array.isArray(parcels.rings) && parcels.rings.length > 0 && parcels.rings.every(r => line(r, 3))));
   return {
     ...body, properties, ponds, entrances,
