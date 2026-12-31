@@ -436,8 +436,20 @@ test('a tap opens the notes and keeps them open, also under the close button', a
   await page.evaluate(() => addEventListener('click',() => {
     for (let n = 0; n < 6; n++) document.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown',{ key: 'ArrowRight' }));
   },{ capture: true, once: true }));
+  // Every paint starts by clearing the canvas.
+  await page.evaluate(() => {
+    const context = document.querySelector('canvas').getContext('2d'), clear = context.clearRect;
+    paints = 0;
+    context.clearRect = (...area) => { paints++; clear.apply(context,area); };
+  });
+  const painted = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(paints)))));
   await page.mouse.click(...corner);
   assert.equal(await page.locator('#detail').isVisible(), false);
+  assert.equal(await painted(), 1);
+  // Without a move there is nothing to paint.
+  await page.mouse.click(...corner);
+  assert.equal(await painted(), 1);
   // An empty spot closes the map key.
   const info = page.getByRole('button', { name: 'Map Key', exact: true });
   await info.click();

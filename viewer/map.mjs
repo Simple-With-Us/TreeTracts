@@ -68,6 +68,9 @@ function layers() {
   return Object.fromEntries(inputs.map(input => [input.id, input.checked]));
 }
 function redraw() {
+  // This takes the place of a frame that still waits.
+  cancelAnimationFrame(frame);
+  frame = undefined;
   if (!view || main.hidden || printing) return;
   const { width, height } = viewport();
   if (!width || !height) return;
@@ -351,7 +354,7 @@ canvas.onclick = () => {
 };
 function inspect(point) {
   // The last move may still wait for its frame.
-  redraw();
+  if (frame) redraw();
   if (!hit) return;
   const notes = hit(point);
   // On a protected map an empty spot must not close or stop a report.  None is
