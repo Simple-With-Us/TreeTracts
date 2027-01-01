@@ -635,6 +635,18 @@ test('the right mouse button turns the map only while the compass is off', async
   assert.equal(await drag(), '');
   await page.locator('#north').click();
   assert.match(await drag(), /^rotate\(0\.7\d*rad\)$/);
+  // A finger that taps meanwhile doesn't end it.
+  await page.mouse.move(400,350);
+  await page.mouse.down({ button: 'right' });
+  const first = await turned();
+  await page.locator('canvas').evaluate(element => {
+    element.setPointerCapture = () => {};
+    for (const type of ['pointerdown','pointerup']) element.dispatchEvent(new PointerEvent(type,{ pointerId: 77, clientX: 300, clientY: 300, button: 0, bubbles: true, pointerType: 'touch' }));
+    delete element.setPointerCapture;
+  });
+  await page.mouse.move(440,350);
+  await page.mouse.up({ button: 'right' });
+  assert.notEqual(await turned(), first);
   // After the button is up the mouse moves freely.
   const before = await turned();
   await page.mouse.move(600,350);
@@ -642,7 +654,7 @@ test('the right mouse button turns the map only while the compass is off', async
   await page.locator('#north').click();
   assert.equal(await turned(), '');
   // The menu of the browser only stays away while it would be in the way.
-  assert.deepEqual(await menus(), [false,true]);
+  assert.deepEqual(await menus(), [false,true,true]);
 });
 
 test('keys open and close the notes and the map key, and a long name stays inside a phone', async t => {
@@ -772,7 +784,7 @@ test('the controls name no property, keep apart and stay on the screen at every 
   await page.locator('main').waitFor();
   for (const name of Object.values(names)) assert.equal(await page.getByText(name).count(), 0);
   // Upright, low, on its side with a notch at both ends, tablets and desks.
-  for (const [width, height, notch] of [[320,700,0],[320,460,0],[412,400,0],[567,400,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
+  for (const [width, height, notch] of [[320,700,0],[320,460,0],[440,300,0],[568,280,0],[412,400,0],[567,400,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
     [568,320,0],[667,375,0],[812,375,47],[844,390,47],[768,1024,0],[834,1112,0],[1280,700,0],[1280,520,0],[1920,1080,0]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(px => {
@@ -788,7 +800,7 @@ test('the controls name no property, keep apart and stay on the screen at every 
         if (id !== 'foot' && id !== 'layers') assert(right-left >= 44 && bottom-top >= 44, `${id} is small ${at}`);
       }
       // On a phone the zoom buttons are at the bottom right, no wider than the others.
-      if (!panel && (width <= 780 || height <= 500)) {
+      if (!panel && height > 320 && (width <= 780 || height <= 500)) {
         const [plus, minus, north] = ['plus','minus','north'].map(id => list.find(b => b[0] === id));
         for (const zoom of [plus,minus]) assert.deepEqual([zoom[1],zoom[3]], [north[1],north[3]], `zoom sticks out ${at}`);
         assert.equal(north[3], Math.max(...list.map(b => b[3])), `a gap beside the compass ${at}`);

@@ -750,7 +750,7 @@ canvas.onpointerdown = e => {
   // A mouse has no second finger.
   if (e.button === 2 && !locked && view && !pointers.size) {
     canvas.setPointerCapture(e.pointerId);
-    spin = e.offsetX;
+    spin = { id: e.pointerId, x: e.offsetX };
     return;
   }
   if (e.button !== 0 || !view || pointers.size >= 2) return;
@@ -760,9 +760,9 @@ canvas.onpointerdown = e => {
   tap = pointers.size === 1 ? point : undefined;
 };
 canvas.onpointermove = e => {
-  if (spin !== undefined) {
-    const turn = (e.offsetX-spin)*.006;
-    spin = e.offsetX;
+  if (spin?.id === e.pointerId) {
+    const turn = (e.offsetX-spin.x)*.006;
+    spin.x = e.offsetX;
     return move(center(),center(),1,turn);
   }
   if (!pointers.has(e.pointerId)) return;
@@ -772,11 +772,13 @@ canvas.onpointermove = e => {
   if (tap && Math.hypot(tap[0]-e.offsetX,tap[1]-e.offsetY) > 5) tap = undefined;
   move(before.point,after.point,after.length/before.length,locked ? 0 : after.angle-before.angle);
 };
+// Another finger that lifts leaves the turning alone.
+function still(e) { if (spin?.id === e.pointerId) spin = undefined; }
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
-  spin = undefined;
+  still(e);
   if (pointers.delete(e.pointerId)) tap = undefined;
 };
-canvas.onpointerup = e => { spin = undefined; pointers.delete(e.pointerId); };
+canvas.onpointerup = e => { still(e); pointers.delete(e.pointerId); };
 canvas.oncontextmenu = e => { if (!locked) e.preventDefault(); };
 // After a tap a browser still sends the mouse events, and the click comes last.
 // A panel shown before them would lose the focus or take the click itself.
