@@ -410,11 +410,12 @@ async function enter() {
     }));
     if (ticket !== epoch) return;
     clearTimeout(slowly);
-    load();
+    // An unknown address asks for no picture.
     lost = true;
     first = destination();
     lost = off = false;
     tries = 0;
+    load();
     go(first);
   } catch {
     if (ticket !== epoch) return;
@@ -842,7 +843,7 @@ if (isPublic) {
   window.addEventListener('online',back);
   document.addEventListener('visibilitychange',() => { if (!document.hidden) back(); });
 } else {
-  window.addEventListener('pagehide',conceal);
+  window.addEventListener('pagehide',() => conceal());
   window.addEventListener('pageshow',event => { if (event.persisted) enter(); });
 }
 // The host may be sending an old saved link on to the report.

@@ -273,6 +273,8 @@ test('photo pieces need an area, rising sharpness and a plain name', () => {
 
 test('a rounded size asks for no piece beyond the last one', t => {
   const asked = [];
+  // The pieces never come here, so the time they may take must not hold up the run.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   globalThis.Image = class { set src(v) { asked.push(v); } decode() { return new Promise(() => {}); } };
   t.after(() => { delete globalThis.Image; });
   // 768 pixels of 5 cm in pieces of 256.

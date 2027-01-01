@@ -274,6 +274,10 @@ test('a kept page retries a rejected map only after a fresh access grant', async
   const restore = () => page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   });
+  const leave = () => page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    return [document.querySelector('#status').textContent,document.querySelector('main').hidden];
+  });
   await unavailable.waitFor();
   await restore();
   await unavailable.waitFor();
@@ -282,6 +286,10 @@ test('a kept page retries a rejected map only after a fresh access grant', async
   await restore();
   await inView(page,'Meadow','');
   assert.deepEqual(requests, ['/map/access', '/map/map.json', '/map/access', '/map/access', '/map/map.json']);
+  // A page that the browser keeps has nothing of the map on it, and says why.
+  assert.deepEqual(await leave(),['Checking access…',true]);
+  await restore();
+  await inView(page,'Meadow','');
 });
 
 test('a map is in use before its pictures arrive, keeps their order and says when one is missing', async t => {
@@ -1490,6 +1498,29 @@ test('a picture that didn’t come is asked for again by itself', async t => {
   const all = signal.pictures;
   await page.clock.runFor(120000);
   asked('pictures',all);
+});
+
+test('a picture that hangs is given up after three minutes and asked for again', async t => {
+  const { page, signal, until } = await outdoors(t);
+  await page.route('**/sky.webp',route => { if (++signal.pictures > 1) return route.fallback(); });
+  await page.goto('https://map.invalid/meadow');
+  await photoLine(page,'Loading pictures…');
+  await until('pictures',1);
+  await page.clock.runFor(170000);
+  await photoLine(page,'Loading pictures…');
+  await page.clock.runFor(11000);
+  await photoLine(page,'A picture is missing.\u00a0 Trying again…');
+  await page.clock.runFor(10500);
+  await photoLine(page,'Aerial example');
+});
+
+test('an unknown address asks for no picture, now or later', async t => {
+  const { page, asked } = await outdoors(t);
+  await page.goto('https://map.invalid/nowhere');
+  await page.getByText(/This link doesn’t lead to a map/).waitFor();
+  await page.clock.runFor(120000);
+  asked('maps',1);
+  asked('pictures',0);
 });
 
 test('a page that lacks one of its scripts says so and can be loaded again', async t => {

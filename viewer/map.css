@@ -18,7 +18,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 #status, #stuck { padding: 2rem; text-align: center; color: white }
 #status .plain, #stuck .plain { margin: 14px auto 0; background: white }
 /* A script that the map needs didn't come, so nothing else can say it. */
-.stuck #stuck { display: block !important }
+#stuck { display: none }
+.stuck #stuck { display: block }
 .stuck #status { display: none }
 /* A finger has no arrow keys. */
 @media (pointer: coarse) { .keys { display: none } }
