@@ -1403,12 +1403,16 @@ test('the closest look has 48 screen pixels a metre on every screen, and a move 
     });
     await page.goto('https://map.invalid/meadow');
     await page.locator('main').waitFor();
-    // The scale bar says how many pixels a length in feet takes.
-    const scale = () => page.evaluate(async () => {
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const bar = document.querySelector('#scale');
-      return parseFloat(bar.style.width) / (parseFloat(bar.textContent) * .3048);
-    });
+    // The scale bar says how many pixels a length takes, like 1,000 ft or 0.5 mi.
+    const scale = async () => {
+      const [width, label] = await page.evaluate(async () => {
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const bar = document.querySelector('#scale');
+        return [parseFloat(bar.style.width),bar.textContent];
+      });
+      const [, length, unit] = label.match(/^([\d.,]+) (ft|mi)$/);
+      return width / (Number(length.replaceAll(',','')) * (unit === 'mi' ? 1609.344 : .3048));
+    };
     const close = async value => assert(Math.abs(await scale() - value) < .01, `${deviceScaleFactor}: ${await scale()} instead of ${value}`);
     const first = await scale();
     for (let i = 0; i < 12; i++) await page.locator('#plus').click();
