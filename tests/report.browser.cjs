@@ -1003,6 +1003,42 @@ test('a lock in the very moment another one is settled isn\u2019t lost', async t
   assert.deepEqual(host.errors,[]);
 });
 
+test('a lock is heard even where the browser takes its note and nothing else', async t => {
+  const { host, tab } = await start(t);
+  const scarce = () => {
+    delete window.BroadcastChannel;
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) { if (['map-locked','map-check','map-settled'].includes(key)) throw new Error('full'); return setItem.call(this,key,value); };
+  };
+  const map = await tab('/Orchard',scarce);
+  await unlock(map);
+  const other = await tab('/Orchard',scarce), full = await tab('/old',scarce);
+  const press = (page, name) => page.evaluate(name => { document.querySelector(name).click(); },name);
+  host.wait['/_tt/logout'] = () => 503;
+  // The one in front stays there, so nothing but the note can tell it.
+  await full.waitForFunction(() => !('mapHidden' in document.documentElement.dataset));
+  await press(map,'#lock a');
+  await full.waitForFunction(() => 'mapHidden' in document.documentElement.dataset);
+  await full.reload();
+  await full.waitForFunction(() => !('mapHidden' in document.documentElement.dataset));
+  await other.bringToFront();
+  await unlock(other);
+  await settled(other);
+  await press(full,'#lockMaps');
+  await other.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  await bare(other,true);
+  await pinned(other);
+  await unlock(other);
+  await settled(other);
+  // Words that can\u2019t be marked as settled ask for one PIN and no more.
+  const old = await tab('/Creek');
+  await old.evaluate(() => { localStorage.setItem('map-locked','1798700000000 0.5'); });
+  await other.bringToFront();
+  await other.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  await unlock(other);
+  assert.deepEqual(host.errors,[]);
+});
+
 test('the words of a page from before the notes count until they are settled', async t => {
   const { host, tab } = await start(t);
   let page = await tab();

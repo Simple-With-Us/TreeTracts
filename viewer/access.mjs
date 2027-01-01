@@ -13,7 +13,7 @@ const TIMEOUT = 8000, SLOWEST = 8000, OFTEN = 5*60*1000;
 //   locked   show nothing of it and keep nothing
 export function reportAccess(changed) {
   let state = 'locked', turn = 0, ending, channel, told = false, printing = false;
-  const requests = new Set(), unstored = new Set();
+  const requests = new Set(), unstored = new Set(), settled = new Set();
   const background = () => document.visibilityState === 'hidden';
 
   function become(next, waiting = false) {
@@ -41,7 +41,7 @@ export function reportAccess(changed) {
       found.push(...Object.keys(localStorage).filter(key => key.startsWith(NOTE)));
       // A page from before the notes left its words in place of a call.
       const words = localStorage.getItem(NAME);
-      if (words && !words.includes(NOTE) && !words.startsWith(CHECK) && words !== localStorage.getItem(OLD)) found.push(words);
+      if (words && !words.includes(NOTE) && !words.startsWith(CHECK) && words !== localStorage.getItem(OLD) && !settled.has(words)) found.push(words);
     } catch { /* blocked */ }
     return found;
   }
@@ -50,6 +50,7 @@ export function reportAccess(changed) {
   function settle(asked) {
     for (const note of asked) {
       unstored.delete(note);
+      settled.add(note);
       try { if (note.startsWith(NOTE)) localStorage.removeItem(note); else localStorage.setItem(OLD,note); } catch { /* blocked */ }
     }
   }
@@ -209,8 +210,11 @@ export function reportAccess(changed) {
     // Nothing is stored about this lock, so this window remembers it.
     if (!String(what).includes(NOTE)) unstored.add(NOTE + Math.random());
   }
+  // A note is a call as well, in case the browser took it and nothing after it.
   addEventListener('storage',event => {
-    if ([NAME,CHECK].includes(event.key) && event.newValue) hear(event.newValue);
+    if (!event.newValue) return;
+    if (event.key.startsWith(NOTE)) hear(NAME + ' ' + event.key);
+    else if ([NAME,CHECK].includes(event.key)) hear(event.newValue);
   });
   // A lock in the full report leads to a map, which can find out how it went.
   if (notes().length) ask();

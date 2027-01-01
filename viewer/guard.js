@@ -143,8 +143,11 @@
     if (what.startsWith(CHECK)) check();
     else locked();
   }
+  // A note is a call as well, in case the browser took it and nothing after it.
   addEventListener('storage',event => {
-    if ([NAME,CHECK].includes(event.key) && event.newValue) hear(event.newValue);
+    if (!event.newValue) return;
+    if (event.key.startsWith(NOTE)) hear(NAME + ' ' + event.key);
+    else if ([NAME,CHECK].includes(event.key)) hear(event.newValue);
   });
   for (const type of ['click','auxclick']) addEventListener(type,event => {
     if (event.button === 2 || !event.target.closest?.(LINK)) return;
