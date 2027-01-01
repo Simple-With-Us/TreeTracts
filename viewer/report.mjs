@@ -120,7 +120,7 @@ export async function openReport(get, changed) {
   }
 
   // Two steps:  what lies on the ground comes below the lines, and the rest above them.
-  // An area never covers a dot.
+  // Within a step an area never covers a dot.
   const order = [...layers].sort((a, b) => (b.shape === 'area') - (a.shape === 'area'));
   function draw(below, now, box, layer) {
     view = now; ground = box;
@@ -180,7 +180,7 @@ export async function openReport(get, changed) {
       const some = marks.get(l.id);
       if (!some || !state[l.id]) continue;
       if (some.areas) {
-        for (const { ring, note } of some.areas) if (inside(ring,...toGround(view,point))) notes.push(note);
+        for (const { ring, note } of some.areas) if (inside(ring,...toGround(view,point))) notes.push(note + '\u00a0 ' + l.note);
       } else if (view.scale >= CLOSE) {
         const { points, values, about, unit, near } = some;
         for (const cell of near(ground)) for (const i of cell) {

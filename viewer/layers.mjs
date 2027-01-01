@@ -153,6 +153,8 @@ export function layerList(root, changed) {
       show();
     },
     remove() {
+      // A slider that goes while it is held never hears that it was let go.
+      if (group?.querySelector('.live')) root.classList.remove('sliding');
       for (const box of group?.querySelectorAll('[role=switch]') ?? []) rows.delete(box.id);
       group?.remove();
       group = undefined;

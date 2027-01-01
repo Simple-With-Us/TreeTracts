@@ -4,7 +4,7 @@ These modules handle local view state and drawing.  One page serves two kinds o
 
 ## Public Map
 
-The host marks the HTML element of `index.html` and changes nothing else in the page or its scripts:
+The host marks the HTML element of `index.html` and changes nothing else in the page or its scripts.  Publish the page and its scripts together.
 
 ```html
 <html lang="en" data-public-map data-report-path="/meadow/report/">
@@ -48,23 +48,25 @@ A Report button with a lock then takes the place of Open Report.  It asks for t
 
 `/map/access`, `/_tt/unlock`, `/_tt/logout` and `data-report-path` work as they do for the PIN page and the guard.  The host must refuse the last three addresses with a 401 to a browser without access, before it looks for a file and for every method, byte range and conditional request.  Answer them with `Cache-Control: private, no-store` either way, and serve only the layers of the report by their exact names.  If `access.mjs` doesn’t load, the button leads to `data-report-path`.
 
-`report.json` has these parts.  The browser works nothing out and shows every figure, range and note as supplied.
+The PIN panel in `index.html` says how long the browser stays unlocked.  Keep that note in step with the cookie, as on the PIN page.  It is the one thing in the page a host may change.
+
+`report.json` has these parts.  The browser works nothing out and shows every figure, range and note as supplied.  Each of them is text that isn’t empty, also where it is a number, such as `"250"`.  The `id` of a place or layer has small letters and digits, with single hyphens between them.  One entry that breaks a rule makes the page refuse the whole report.
 
 - `note` says how the figures came about and stands below all of them.  `caption` joins the captions of a printout while a layer of the report is on.
 - `places` has one entry for everything and then one for each tract with its `ring`.  Each has an `id` and a `title`, and optionally `figures` with a `label`, a `value`, a `range` and a `note`, `rows` of a name and a value, and `text` with one entry for each paragraph.  The panel opens with the tract of the link.
-- `layers` is optional.  Each has an `id` of small letters, digits and hyphens, a `name`, a `note`, a six-digit hex `color` and a `shape`, either `dot` or `area`.  Optional are `one` for the name of a single mark, `detail` for a few words beside the name, `on` for a layer that starts switched on, `fade` from 0 to 100 and `below` for marks that lie under the property lines.
+- `layers` is optional.  Each has an `id`, a `name`, a `note` that a tap shows, a six-digit hex `color` and a `shape`, either `dot` or `area`.  Optional are `one` for the name of a single mark, `detail` for a few words beside the name, `on` for a layer that starts switched on, `fade` as a whole number from 0 to 100 and `below` for marks that lie under the property lines.
 - `links` is optional.  Each has a `label`, an `href` on the same host and an optional `note`.  A file opens beside the map.
 
-The file of a `dot` layer has `points`, which is one list of x, y, x, y and so on in map metres.  It can add `values` with one number or null for each dot, and then needs `about` and `unit` to say what the number means.  A tap close up tells of the nearest dot.  The file of an `area` layer has `areas`, each with a `ring` and a `note`.  A file loads when its layer is on for the first time.
+The file of a `dot` layer has `points`, which is one list of x, y, x, y and so on in map metres.  It can add `values` with one number or null for each dot, and then needs `about` and `unit` to say what the number means.  A tap close up tells of the nearest dot and puts ~ before its number, so supply estimates there.  The file of an `area` layer has `areas`, each with a `ring` and a `note`.  A file loads when its layer is on for the first time.
 
 The page shows the report only between a fresh 204 from `/map/access` and the next reason to doubt it:
 
-- In the background, in the browser’s own cache and during an interruption everything of the report is covered, on the canvas as well.  It comes back after another 204.  Every five minutes, and when the window gets the focus, the page asks while the report stays visible.
-- A 401, a lock here or a lock in any other window removes the panel, the layers, the links and every mark from the page before anything else happens.  Requests on their way are stopped, and an answer that still arrives is ignored.
-- A lock clears the page first, then ends the access and asks `/map/access` whether it is gone.  Without a clear no, the page says so, and until then only the PIN opens the report again.
+- In the background and in the browser’s own cache everything of the report is covered, on the canvas as well, and so it is once a question to the host gets no answer or one of its files is refused.  It comes back after another 204, and the page says so if that takes longer.  Every five minutes, and when the window gets the focus, the page asks while the report stays visible.
+- A 401 from `/map/access`, a lock here or a lock in any other window removes the panel, the layers, the links and every mark from the page before anything else happens.  Requests on their way are stopped, and an answer that still arrives is ignored.
+- A lock clears the page first, then ends the access and asks `/map/access` whether it is gone.  Without a clear no, the page says so.  The browser remembers that under `map-unsure`.  Only the PIN opens the report on the map then, also after a reload, until the host has once refused access.  The full report goes by the host alone.
 - The PIN goes only into the header of one request that follows no redirect.  The page keeps no PIN.  The browser remembers under `map-report` that the report was open here, so that the next visit asks for access once.  A visitor without that mark causes no request.
 
-`guard.js` in an open report page and this page hear each other’s locks.  Run `node --test tests/report.browser.cjs` like the checks of the guard.  Its small host keeps the PIN, the access and the protected files for real, but the rules of the real host need checks of their own.
+`guard.js` in an open report page and this page hear each other’s locks.  Run `node --test tests/report.browser.cjs` like the checks of the guard.  Its small host keeps the PIN, the access and the protected files for real, but the rules of the real host need checks of their own.  The suite imitates a return from the browser’s own cache and a printout with their events.  The five-minute question and physical phones are not covered.
 
 ## Layers
 

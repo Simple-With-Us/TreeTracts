@@ -326,6 +326,8 @@ export function renderer(canvas, data, changed = () => {}) {
     g.globalAlpha = solid;
     g.drawImage(sheet.canvas,l,t,r-l,b-t,l,t,r-l,b-t);
     g.restore();
+    // Nothing of a layer stays behind here when it goes.
+    sheet.clearRect(l,t,r-l,b-t);
   }
 
   // A tract in focus gets a stronger outline than its neighbors.  No label lies under

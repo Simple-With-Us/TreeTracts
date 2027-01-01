@@ -78,8 +78,9 @@
         <input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="current-password" aria-describedby="answer">
         <p id="answer" role="alert"></p>
         <p class="pair"><button id="unlock" type="submit">Unlock</button><button id="later" type="button">Not Now</button></p>
-        <p><small>This browser will remember your access for 180 days.</small></p>
+        <p class="stay"><small>This browser will remember your access for 180 days.</small></p>
       </form>
+      <p id="wait" hidden>Access can’t be checked right now.  The report comes back by itself.</p>
       <div></div>
     </aside>
     <div id="foot">

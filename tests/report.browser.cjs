@@ -50,7 +50,7 @@ const old = '<!doctype html><html><head><script src="/map/guard.js"></script></h
 
 // `tokens` are the accesses the host still honors.  `wait` can hold or fail one address.
 async function start(t) {
-  const host = { tokens: new Set(), asked: [], errors: [], tries: 0, wait: {} };
+  const host = { tokens: new Set(), asked: [], errors: [], tries: 0, wait: {}, page };
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url,'http://localhost');
     host.asked.push(request.method + ' ' + pathname);
@@ -61,6 +61,7 @@ async function start(t) {
     const unlocked = () => host.tokens.has(token);
     const was = unlocked(), held = await host.wait[pathname]?.();
     if (held === 'cut') return request.socket.destroy();
+    if (held?.location) return send(307,'text/plain','',held);
     if (typeof held === 'number') return send(held);
     if (pathname === '/map/access') return send(was ? 204 : 401);
     if (pathname === '/_tt/unlock') {
@@ -76,7 +77,7 @@ async function start(t) {
     }
     if (pathname === '/_tt/locked') return send(200,mime.html,viewer('locked.html'));
     if (open[pathname]) return send(200,mime[pathname.split('.').pop()],open[pathname]);
-    if (['/','/meadow','/orchard','/creek'].includes(pathname.toLowerCase().replace(/(.)\/$/,'$1'))) return send(200,mime.html,page);
+    if (['/','/meadow','/orchard','/creek'].includes(pathname.toLowerCase().replace(/(.)\/$/,'$1'))) return send(200,mime.html,host.page);
     if (!unlocked()) return send(pathname === '/old' ? 200 : 401,mime.html,'<!doctype html><title>Entry</title>');
     if (pathname === '/old') return send(200,mime.html,old);
     return hidden[pathname] ? send(200,mime[pathname.split('.').pop()],hidden[pathname]) : send(404);
@@ -140,15 +141,30 @@ async function unlock(page) {
   await page.locator('#report .figures').waitFor();
   await until(page,true);
 }
+// Holds the answer of one address until it is let go.
+function hold(host, path, answer) {
+  let release;
+  const held = new Promise(resolve => { release = () => { delete host.wait[path]; resolve(answer); }; });
+  const asked = new Promise(resolve => { host.wait[path] = () => { resolve(); return held; }; });
+  return { asked, release };
+}
+// Until the host has ended every access and the page has heard so.
+async function ended(host, page) {
+  for (let i = 0; i < 200 && host.tokens.size; i++) await new Promise(resolve => setTimeout(resolve,20));
+  assert.equal(host.tokens.size,0);
+  await page.waitForFunction(() => localStorage.getItem('map-unsure') === null);
+}
+const say = (page, what = 'map-locked') => page.evaluate(what => { new BroadcastChannel('map-locked').postMessage(what); },what);
 // Nothing that came from the host's protected side is left in the page.
-async function bare(page) {
+// `kept` is what the browser may remember:  a lock the host hasn’t confirmed yet.
+async function bare(page, kept = []) {
   const left = await page.evaluate(() => ({
     words: document.body.textContent.match(/~\d|Made-up|Example trees|likely dead|live pines|Health Report|Full Report/g),
     rows: document.querySelectorAll('.more').length, panel: document.querySelector('#report > div').childElementCount,
     card: document.querySelector('#detail').classList.contains('trees'), lock: document.querySelector('#lock').hidden,
     pin: document.querySelector('#pin').value, kept: Object.keys(localStorage).filter(key => key !== 'map-locked' && key !== 'property-map-layers'),
   }));
-  assert.deepEqual(left,{ words: null, rows: 0, panel: 0, card: false, lock: true, pin: '', kept: [] });
+  assert.deepEqual(left,{ words: null, rows: 0, panel: 0, card: false, lock: true, pin: '', kept });
   assert.equal(await colored(page),0);
   assert.equal(await colored(page,GREEN),0);
 }
@@ -182,7 +198,7 @@ test('the PIN opens the report in place, and the lock takes away only the report
   const { host, tab, base } = await start(t);
   const page = await tab('/Orchard?a=1#b');
   const canvas = page.locator('canvas');
-  // A view of one\u2019s own:  closer, moved, turned, without water and with faint lines.
+  // A view of one\u2019s own:  closer, moved and without water.
   await click(page,'Zoom in');
   await canvas.focus();
   for (const key of ['ArrowLeft','ArrowUp','ArrowUp']) await page.keyboard.press(key);
@@ -197,8 +213,9 @@ test('the PIN opens the report in place, and the lock takes away only the report
   assert.equal(await page.locator('#pin').inputValue(),'');
   await bare(page);
   await page.locator('#pin').pressSequentially(PIN);
-  // The figures are those of the tract in the link.
+  // The figures are those of the tract in the link, and the focus is at their head.
   await page.getByText('~250').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent),'Farm Report');
   assert.equal(await page.locator('#report select').inputValue(),'tract-2');
   assert.equal(await page.getByText('~970').count(),0);
   await page.locator('#report select').selectOption('all');
@@ -208,6 +225,7 @@ test('the PIN opens the report in place, and the lock takes away only the report
   assert.equal(await page.getByRole('link',{ name: 'Health Report (PDF)' }).getAttribute('target'),'_blank');
   // Its layers stand in the one list and follow their switches and sliders.
   await click(page,'Choose Tree Layers');
+  assert.equal(await page.evaluate(() => document.activeElement.id),'tree-live');
   assert.equal(await page.locator('#more').isVisible(),false);
   assert.equal(await colored(page,GREEN),0);
   await page.getByRole('switch',{ name: 'live pines' }).check();
@@ -231,6 +249,7 @@ test('the PIN opens the report in place, and the lock takes away only the report
   await page.locator('#info').click();
   await page.getByRole('link',{ name: 'Lock Report' }).click();
   await page.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  await ended(host,page);
   await bare(page);
   assert.equal(await picture(page),before);
   assert.equal(page.url(),base + '/Orchard?a=1#b');
@@ -261,11 +280,21 @@ test('a tap tells of the nearest tree, and a lock closes its card', async t => {
   await click(page,'Close map layers');
   await until(page,true,'#ffcc00');
   await page.mouse.click(middle,box.height/2);
-  await page.getByText('Group 7, 3 likely dead.').waitFor();
+  await page.getByText('Group 7, 3 likely dead.\u00a0 Drawn by eye.').waitFor();
   assert.equal(await page.locator('#detail p').count(),2);
+  // The dot up to the left has a height of its own.
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { new BroadcastChannel('map-locked').postMessage('map-locked'); });
+  const [x, y] = await page.evaluate(hex => {
+    const c = document.querySelector('canvas'), { data } = c.getContext('2d').getImageData(0,0,c.width,c.height), want = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
+    const i = data.findIndex((_, i) => i % 4 === 0 && want.every((v, j) => Math.abs(data[i+j]-v) < 6))/4, sharp = c.width/c.clientWidth;
+    return [(i % c.width)/sharp,Math.floor(i/c.width)/sharp + 2];
+  },RED);
+  await page.mouse.click(x,y);
+  await page.getByText('Likely dead pine.\u00a0 Height ~52 ft.\u00a0 Seen from above.').waitFor();
+  // A lock takes the open card away.
+  await say(page);
   await until(page,false);
+  assert.equal(await page.locator('#detail').isVisible(),false);
   await bare(page);
   await page.mouse.click(middle,box.height/2);
   assert.equal(await page.locator('#detail').isVisible(),false);
@@ -316,16 +345,29 @@ test('a lock reaches every other window, also the full report, before the host h
   await until(first,true);
   if (!await first.locator('#report').isVisible()) await click(first,'Report');
   await click(first,'Lock Report');
-  await bare(first);
+  await bare(first,['map-unsure']);
   await second.waitForFunction(() => document.querySelector('#reports').getAttribute('aria-label') === 'Report, locked');
-  await bare(second);
-  await full.waitForFunction(() => 'mapHidden' in document.documentElement.dataset);
+  await bare(second,['map-unsure']);
+  // The host still says yes there, and that opens nothing.
+  await second.bringToFront();
+  await click(second,'Report, locked');
+  await second.waitForTimeout(200);
+  assert.equal(await second.locator('#pin').isVisible(),true);
+  assert.equal(host.tokens.size,1);
+  await bare(second,['map-unsure']);
+  await click(second,'Not Now');
+  // The guard says this on a yes of the host only if it has heard of the lock.
+  await full.bringToFront();
+  await full.getByText('The maps were locked.').waitFor();
+  assert.equal(await full.evaluate(() => 'mapHidden' in document.documentElement.dataset),true);
+  await first.bringToFront();
   while (!release) await new Promise(resolve => setTimeout(resolve,20));
   release();
   await first.waitForTimeout(200);
   assert.equal(host.tokens.size,0);
   // The other way round:  the lock of the full report closes the map.
   delete host.wait['/_tt/logout'];
+  await first.bringToFront();
   await unlock(first);
   const again = await tab('/old');
   await again.getByText('Full Report').waitFor();
@@ -345,7 +387,13 @@ test('in the background nothing of the report stays on the page until a fresh an
   const { host, tab } = await start(t);
   const page = await tab();
   await unlock(page);
+  await page.locator('#report select').focus();
+  // The link of another property offers nothing, also in a browser that has the access.
   const other = await tab('/Creek');
+  assert.equal(await other.locator('#reports').isVisible(),false);
+  await other.waitForTimeout(200);
+  assert.deepEqual(await other.evaluate(() => [document.querySelectorAll('.more').length,document.querySelector('#report > div').childElementCount]),[0,0]);
+  assert.equal(await colored(other),0);
   await page.waitForFunction(() => document.querySelector('main').classList.contains('covered'));
   assert.equal(await colored(page),0);
   assert.equal(await page.locator('#report .figures').isVisible(),false);
@@ -353,11 +401,15 @@ test('in the background nothing of the report stays on the page until a fresh an
   let down = true;
   host.wait['/map/access'] = () => down ? 503 : undefined;
   await page.bringToFront();
-  await page.waitForTimeout(400);
+  await page.getByText('The report comes back by itself').waitFor();
+  assert.equal(await page.locator('#photo-line').textContent(),'Report hidden until access can be checked');
   assert.equal(await colored(page),0);
+  assert.equal(await page.locator('#report .figures').isVisible(),false);
   down = false;
   await until(page,true);
   assert.equal(await page.locator('#report .figures').isVisible(),true);
+  assert.equal(await page.getByText('The report comes back by itself').isVisible(),false);
+  assert.equal(await page.evaluate(() => document.activeElement.tagName),'SELECT');
   // The 180 days are over while the tab is away.
   await other.bringToFront();
   await page.waitForFunction(() => document.querySelector('main').classList.contains('covered'));
@@ -424,7 +476,7 @@ test('the page says when the host can\u2019t be reached or asks to wait', async 
   host.wait = {};
   await click(page,'Lock Again');
   await page.waitForFunction(() => document.querySelector('#report').hidden);
-  while (host.tokens.size) await new Promise(resolve => setTimeout(resolve,20));
+  await ended(host,page);
   await bare(page);
   assert.deepEqual(host.errors,[]);
 });
@@ -440,9 +492,9 @@ test('nothing that follows a lock stops it, and an unconfirmed one needs the PIN
   await click(page,'Report, locked');
   while (!release) await new Promise(resolve => setTimeout(resolve,20));
   await page.waitForTimeout(200);
-  await bare(page);
+  await bare(page,['map-unsure']);
   release();
-  while (host.tokens.size) await new Promise(resolve => setTimeout(resolve,20));
+  await ended(host,page);
   await page.waitForTimeout(200);
   assert.equal(await page.locator('#pin').isVisible(),true);
   await bare(page);
@@ -452,14 +504,117 @@ test('nothing that follows a lock stops it, and an unconfirmed one needs the PIN
   host.wait['/_tt/logout'] = () => 503;
   await click(page,'Lock Report');
   await page.getByText('didn\u2019t confirm the lock').waitFor();
+  assert.equal(await page.locator('#reports').getAttribute('aria-expanded'),'true');
   await click(page,'Close report');
-  await click(page,'Report, locked');
-  await page.waitForTimeout(200);
-  assert.equal(host.tokens.size,1);
-  assert.equal(await page.locator('#pin').isVisible(),true);
+  for (const again of [false,true]) {
+    if (again) await page.reload();
+    await click(page,'Report, locked');
+    await page.waitForTimeout(200);
+    assert.equal(host.tokens.size,1);
+    assert.equal(await page.locator('#pin').isVisible(),true);
+    await bare(page,['map-unsure']);
+    await click(page,'Not Now');
+  }
+  host.tokens.clear();
+  await unlock(page);
+  assert.equal(await page.evaluate(() => localStorage.getItem('map-unsure')),null);
+  // The page can\u2019t even clear itself, and the lock reaches the host all the same.
+  delete host.wait['/_tt/logout'];
+  await page.evaluate(() => { CanvasRenderingContext2D.prototype.clearRect = () => { throw new Error('made up'); }; });
+  await click(page,'Lock Report');
+  await ended(host,page);
+  assert.equal(await page.locator('#report').isVisible(),false);
+  assert.equal(await page.locator('.more').count(),0);
+  assert.ok(host.errors.length > 0 && host.errors.every(error => error === 'made up'),host.errors.join());
+});
+
+test('a yes that was asked for before a lock opens nothing', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab();
+  await unlock(page);
+  // While an open report is asked about.
+  let held = hold(host,'/map/access');
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); });
+  await held.asked;
+  await say(page);
+  await page.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  held.release();
+  await page.waitForTimeout(500);
   await bare(page);
+  assert.equal(host.tokens.size,1);
+  // While the report is asked for.
+  await page.reload();
+  held = hold(host,'/map/access');
+  await click(page,'Report, locked');
+  await held.asked;
+  await say(page);
+  await page.waitForTimeout(100);
+  held.release();
+  await page.waitForTimeout(500);
+  await bare(page);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a printout, the browser\u2019s own cache and a refused file show nothing too long', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab();
+  await unlock(page);
+  // A lock while the page is being printed.
+  await page.evaluate(() => { dispatchEvent(new Event('beforeprint')); });
+  assert.ok(await colored(page) > 0);
+  await say(page);
+  await until(page,false);
+  await page.evaluate(() => { dispatchEvent(new Event('afterprint')); });
+  await bare(page);
+  // The browser kept the page and brings it back.
+  await unlock(page);
+  await page.evaluate(() => { dispatchEvent(new PageTransitionEvent('pagehide',{ persisted: true })); });
+  await until(page,false);
+  let held = hold(host,'/map/access');
+  await page.evaluate(() => { dispatchEvent(new PageTransitionEvent('pageshow',{ persisted: true })); });
+  await held.asked;
+  assert.equal(await colored(page),0);
+  assert.equal(await page.locator('#report .figures').isVisible(),false);
+  held.release();
+  await until(page,true);
+  // The host refuses a file, and its word on the access takes a while.
+  await click(page,'Choose Tree Layers');
+  host.tokens.clear();
+  held = hold(host,'/map/access');
+  await page.getByRole('switch',{ name: 'live pines' }).click();
+  await held.asked;
+  await until(page,false);
+  assert.equal(await page.locator('.more').evaluate(e => getComputedStyle(e).visibility),'hidden');
+  held.release();
+  await page.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  await bare(page);
+  // The access is over when the window comes to the front.
+  await unlock(page);
+  host.tokens.clear();
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); });
+  await page.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  await bare(page);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('the PIN follows no redirect, and a second one typed meanwhile is dropped', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab();
+  host.wait['/_tt/unlock'] = () => ({ location: '/elsewhere' });
+  await click(page,'Report, locked');
   await page.locator('#pin').pressSequentially(PIN);
-  await page.locator('#report .figures').waitFor();
+  await page.getByText('Check your connection').waitFor();
+  assert.deepEqual(host.asked.filter(path => path.includes('elsewhere')),[]);
+  for (const [answer, seen] of [[403,'That PIN didn\u2019t match'],[undefined,'Made-up estimates.']]) {
+    const held = hold(host,'/_tt/unlock',answer);
+    await page.locator('#pin').pressSequentially(PIN);
+    await held.asked;
+    await page.locator('#pin').pressSequentially(PIN);
+    held.release();
+    await page.getByText(seen).waitFor();
+    assert.equal(await page.locator('#pin').inputValue(),'');
+  }
+  assert.equal(host.asked.filter(path => path.endsWith('/_tt/unlock')).length,3);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -490,8 +645,23 @@ test('without the access script the button leads to the full report', async t =>
   const { host, tab, base } = await start(t);
   host.wait['/map/access.mjs'] = () => 404;
   const page = await tab();
+  // The link that locks is there for an access from elsewhere.
+  await page.locator('#info').click();
+  assert.equal(await page.getByRole('link',{ name: 'Lock Report' }).isVisible(),true);
   await page.locator('#reports').click();
   await page.waitForURL(base + '/old');
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a page from before the report still opens its map', async t => {
+  const { host, tab } = await start(t);
+  host.page = page.replace(/<form id="ask"[^]*?<\/form>/,'').replace(/<p id="wait"[^]*?<\/p>/,'').replace(/<button id="(reports|more)"[^]*?<\/button>/g,'');
+  assert.doesNotMatch(host.page,/id="(ask|wait|reports|more)"/);
+  const old = await tab();
+  assert.equal(await old.locator('#open').isVisible(),true);
+  await old.locator('#info').click();
+  assert.equal(await old.getByRole('link',{ name: 'Lock Report' }).isVisible(),true);
+  assert.deepEqual(host.asked.filter(path => /access/.test(path)),[]);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -499,7 +669,7 @@ test('on a phone the PIN sheet lies under the bar and every button fits', async 
   const { host, base } = await start(t);
   const browser = await chromium.launch({ args: ['--no-sandbox'] });
   t.after(() => browser.close());
-  for (const [width, height] of [[390,844],[320,568],[844,390],[568,320],[1280,800]]) {
+  for (const [width, height] of [[390,844],[320,568],[844,390],[568,320],[470,400],[1280,800]]) {
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1000, isMobile: width < 1000, deviceScaleFactor: 2 });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
@@ -512,7 +682,11 @@ test('on a phone the PIN sheet lies under the bar and every button fits', async 
       const cut = [...document.querySelectorAll('#bar button,#report:not([hidden]) button,#report:not([hidden]) input')].filter(shown)
         .filter(e => e.scrollWidth > e.clientWidth + 1 || box(e)[0] < 0 || box(e)[2] > innerWidth).map(e => e.id || e.textContent);
       const parts = ['#bar','#zoom','#pick','#report'].map(s => document.querySelector(s)).filter(e => e && shown(e) && box(e)[2] > box(e)[0]);
-      const over = [];
+      const over = [], low = innerHeight <= 500, asks = document.querySelector('#report').classList.contains('asking');
+      // In a low window the tools have no frame of their own.
+      if (low) parts.push(...[...document.querySelectorAll('#tools button')].filter(shown));
+      // There the sheet for the PIN takes the place of the bar.
+      if (low && asks) parts.splice(parts.indexOf(document.querySelector('#bar')),1);
       for (const a of parts) for (const b of parts) if (a.id < b.id) {
         const [p, q] = [box(a),box(b)];
         if (p[0] < q[2]-1 && q[0] < p[2]-1 && p[1] < q[3]-1 && q[1] < p[3]-1) over.push(a.id + ' over ' + b.id);
@@ -522,15 +696,44 @@ test('on a phone the PIN sheet lies under the bar and every button fits', async 
     assert.deepEqual(await fits(),{ cut: [], over: [] },width + ' by ' + height);
     await click(page,'Report, locked');
     const sheet = await page.locator('#report').boundingBox(), bar = await page.locator('#bar').boundingBox();
-    assert.ok(sheet.y >= bar.y + bar.height,width + ' by ' + height);
+    if (height > 500) assert.ok(sheet.y >= bar.y + bar.height,width + ' by ' + height);
     // The number keys take about the lower half of an upright phone.
     if (width < height) assert.ok((await page.locator('#unlock').boundingBox()).y + 46 < height*.56,width + ' by ' + height);
+    // On its side the phone has only a strip at the top left.
+    if (height <= 500) {
+      await page.locator('#pin').pressSequentially('1111');
+      await page.getByText('That PIN didn\u2019t match').waitFor();
+      for (const part of ['#pin','#answer','#unlock']) {
+        const box = await page.locator(part).boundingBox();
+        assert.ok(box.y + box.height < height*.37,part + ' at ' + width + ' by ' + height);
+      }
+    }
     assert.deepEqual(await fits(),{ cut: [], over: [] },width + ' by ' + height);
     await page.locator('#pin').pressSequentially(PIN);
     await page.locator('#report .figures').waitFor();
     assert.deepEqual((await fits()).cut,[]);
     for (const e of await page.locator('#report :is(button,select,a):visible').all()) assert.ok((await e.boundingBox()).height >= 44);
+    // While a slider is held on a phone, only its row covers the map.
+    if (width < 781 || height < 501) {
+      await click(page,'Choose Tree Layers');
+      const shown = () => page.evaluate(() => [...document.querySelectorAll('#layers .row')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility === 'visible').map(e => e.querySelector('[role=switch]').id));
+      const all = await shown(), slider = page.locator('.more .row',{ has: page.locator('#tree-dead') }).locator('[type=range]');
+      assert.ok(all.length > 5);
+      await slider.dispatchEvent('pointerdown');
+      assert.deepEqual(await shown(),['tree-dead']);
+      // The report goes while the finger is down.
+      await say(page);
+      await page.getByRole('button',{ name: 'Report, locked',includeHidden: true }).waitFor({ state: 'attached' });
+      await page.waitForFunction(() => !document.querySelector('.more'));
+      assert.deepEqual(await shown(),all.filter(id => !id.startsWith('tree-')));
+      await click(page,'Close map layers');
+      await click(page,'Report, locked');
+      await page.locator('#report .figures').or(page.locator('#pin')).first().waitFor();
+      await page.locator('#pin').pressSequentially(PIN);
+      await page.locator('#report .figures').waitFor();
+    }
     await click(page,'Lock Report');
+    await page.waitForFunction(() => localStorage.getItem('map-unsure') === null);
     await bare(page);
     host.tries = 0;
     await context.close();
