@@ -1501,8 +1501,9 @@ test('a picture that didn’t come is asked for again by itself', async t => {
 });
 
 test('a picture that hangs is given up after three minutes and asked for again', async t => {
-  const { page, signal, until } = await outdoors(t);
-  await page.route('**/sky.webp',route => { if (++signal.pictures > 1) return route.fallback(); });
+  const { page, signal, asked, until } = await outdoors(t);
+  let hung = false;
+  await page.route('**/sky.webp',route => { if (hung) return route.fallback(); hung = true; signal.pictures++; });
   await page.goto('https://map.invalid/meadow');
   await photoLine(page,'Loading pictures…');
   await until('pictures',1);
@@ -1512,6 +1513,7 @@ test('a picture that hangs is given up after three minutes and asked for again',
   await photoLine(page,'A picture is missing.\u00a0 Trying again…');
   await page.clock.runFor(10500);
   await photoLine(page,'Aerial example');
+  asked('pictures',2);
 });
 
 test('a picture that takes four minutes comes with the second try, which has twice the time', async t => {
