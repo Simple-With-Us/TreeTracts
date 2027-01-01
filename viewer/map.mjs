@@ -750,7 +750,7 @@ if (isPublic) {
   let channel;
   try { channel = new BroadcastChannel(name); } catch { /* unsupported */ }
   const tell = () => {
-    try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    try { localStorage.setItem(name,name + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
     channel?.postMessage(name);
   };
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
