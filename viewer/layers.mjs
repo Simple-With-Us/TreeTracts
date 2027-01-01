@@ -10,13 +10,15 @@ const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/.test(value)
 const percent = value => Number.isInteger(value) && value >= 0 && value <= 100;
 // The size of names in percent of the plain one.
 const SMALL = 60, BIG = 200, sized = value => Number.isInteger(value) && value >= SMALL && value <= BIG;
+// Rows that only an unlocked report brings keep their sliders too.
+const named = id => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
 
-function kept(ids) {
+function kept() {
   const fades = {};
   let ink = INKS[0][0], size = 100;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    for (const id of ids) if (percent(saved?.fades?.[id])) fades[id] = saved.fades[id];
+    for (const [id, value] of Object.entries(saved?.fades ?? {}).slice(0,60)) if (named(id) && percent(value)) fades[id] = value;
     if (color(saved?.ink)) ink = saved.ink;
     if (sized(saved?.size)) size = saved.size;
   } catch { /* blocked or not ours */ }
@@ -24,18 +26,21 @@ function kept(ids) {
 }
 
 export function layerList(root, changed) {
-  const rows = new Map([...root.querySelectorAll('.row')].map(row => {
+  const rows = new Map(), starts = { ...FADES };
+  function enlist(row) {
     const box = row.querySelector('[role=switch]'), name = row.querySelector('label span');
     const fade = document.createElement('div');
     fade.className = 'fade';
     fade.innerHTML = '<i></i><input type="range" min="0" max="100" step="1"><i></i><button></button>';
     row.querySelector('label').after(fade);
-    return [box.id, { row, box, name, fade, slider: fade.querySelector('input'), back: fade.querySelector('button') }];
-  }));
+    rows.set(box.id,{ row, box, name, fade, slider: fade.querySelector('input'), back: fade.querySelector('button') });
+  }
+  for (const row of root.querySelectorAll('.row')) enlist(row);
   const inks = root.querySelector('.inks'), reset = root.querySelector('#reset');
-  const { fades, ...first } = kept(rows.keys());
+  const { fades, ...first } = kept();
   let { ink, size } = first, photoOnly = false;
-  const faded = id => fades[id] ?? FADES[id] ?? 0;
+  const faded = id => fades[id] ?? starts[id] ?? 0;
+  const moved = () => [...rows.keys()].filter(id => Object.hasOwn(fades,id));
 
   for (const [value, name] of INKS) {
     const button = document.createElement('button');
@@ -89,7 +94,7 @@ export function layerList(root, changed) {
     usual.textContent = size + '%';
     usual.disabled = size === 100;
     usual.setAttribute('aria-label',usual.disabled ? 'usual size' : 'reset size of owner names, now ' + size + '%');
-    reset.hidden = !Object.keys(fades).length && size === 100;
+    reset.hidden = !moved().length && size === 100;
     inks.hidden = !rows.get('contour').box.checked;
     for (const button of inks.querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.ink === ink));
     const own = !INKS.some(([value]) => value === ink);
@@ -98,7 +103,8 @@ export function layerList(root, changed) {
     picker.value = ink;
     document.documentElement.style.setProperty('--contour',ink);
   }
-  for (const [id, { row, box, slider, back }] of rows) {
+  function connect(id) {
+    const { row, box, slider, back } = rows.get(id);
     // Turning anything on or off ends Photo Only, so a switch never lies.
     box.onchange = () => { photoOnly = false; show(); changed(true); };
     slider.oninput = () => { fades[id] = Number(slider.value); show(); changed(); };
@@ -110,14 +116,48 @@ export function layerList(root, changed) {
     }
     back.onclick = () => { delete fades[id]; keep(); show(); changed(); slider.focus({ preventScroll: true }); };
   }
+  for (const id of rows.keys()) connect(id);
   reset.onclick = () => {
-    for (const id of Object.keys(fades)) delete fades[id];
+    for (const id of moved()) delete fades[id];
     size = 100;
     keep(); show(); changed();
     rows.values().next().value.box.focus({ preventScroll: true });
   };
   show();
+  let group;
   return {
+    // Rows under a heading of their own, last in the list.  They come and go as a whole.
+    add(title, layers) {
+      group = document.createElement('div');
+      group.className = 'more';
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      group.append(heading);
+      for (const { id, name, detail, color, shape, on, fade } of layers) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = '<label><input type="checkbox" role="switch"><i class="mark"></i><span></span></label>';
+        const [box, mark, label] = row.querySelectorAll('input,i,span');
+        box.id = id;
+        box.checked = Boolean(on);
+        mark.classList.add(shape);
+        mark.style.setProperty('--c',color);
+        label.textContent = name + (detail ? ' ' : '');
+        if (detail) label.append(Object.assign(document.createElement('small'),{ textContent: detail }));
+        starts[id] = fade ?? 0;
+        enlist(row);
+        connect(id);
+        group.append(row);
+      }
+      reset.before(group);
+      show();
+    },
+    remove() {
+      for (const box of group?.querySelectorAll('[role=switch]') ?? []) rows.delete(box.id);
+      group?.remove();
+      group = undefined;
+      show();
+    },
     // How solid each layer is, from 0 to 1.  A layer that can't be seen is 0,
     // so nothing draws it, names it or takes a tap for it.
     state() {

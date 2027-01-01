@@ -1,6 +1,6 @@
 # Shared Map Components
 
-These modules handle local view state and drawing.  One page serves two kinds of host.  A public map opens for anyone and only links to a protected report.  Without the public mark the page asks for access first, so forgetting the mark never opens a map.  Run the fictional checks from the repository root with `node --test tests/shared-map.test.mjs tests/parcel-layer.test.mjs tests/names.test.mjs`.
+These modules handle local view state and drawing.  One page serves two kinds of host.  A public map opens for anyone.  It links to a protected report, or opens it in place for a browser with the PIN.  Without the public mark the page asks for access first, so forgetting the mark never opens a map.  Run the fictional checks from the repository root with `node --test tests/shared-map.test.mjs tests/parcel-layer.test.mjs tests/names.test.mjs tests/report.test.mjs`.
 
 ## Public Map
 
@@ -11,14 +11,14 @@ The host marks the HTML element of `index.html` and changes nothing else in the 
 ```
 
 - Leave the public mark empty or give it the value `true`.  Any other value keeps the page protected.
-- The page never asks `/map/access` and never loads the report.  Open Report goes to `data-report-path`, where the host asks for the PIN.  Put nothing into the public files that belongs behind it.
+- The page never asks `/map/access` and never loads the report.  Open Report goes to `data-report-path`, where the host asks for the PIN.  Put nothing into the public files that belongs behind it.  Only a host that adds the [mark for the report on the map](#report-on-the-public-map) changes that.
 - `entrances` in `map.json` lists the addresses.  Each has a `path` and a `property`.  A tract also has a `ring`, counted from 0 in the outlines of its property, and a `title`.  Write the path without a trailing slash.  Visitors may add one, and letter case doesn’t matter.
 - Every property needs an entrance without a ring.  The root shows everything.
 - The link alone decides what the map shows first, and no button leads to another property.  Show All stays with the link.  After a link to a property or one of its tracts it shows that whole property, and only at the root it shows every property.  The address never changes, so loading the page again returns to the first view.  The rest of the map stays in reach by zooming out or dragging.
 - The page names no property, neither above nor below the map.  Only a tract shows its `title` there.  The browser tab shows the name of the property or tract in the link, and Property Map at the root.  Screen readers hear either name with the map.
 - A tract only sets the view.  Its outline is drawn stronger, and the rest of the map stays in reach.  Fit and print show the tract until Show All.  Loading the page again shows it again.  Show All adds nothing to the history, so Back leaves the map as it would without it.
 - The map fills the page.  Show All, the map key and Photo Only are at the top, the other tools at the right edge.
-- Lock Report in the map key leads to `/_tt/logout`.  It first tells other open windows, so a guarded report there hides at once.
+- Lock Report in the map key leads to `/_tt/logout`.  It first tells other open windows, so a guarded report there hides at once.  With the report on the map it locks in place and shows only while the report is open.
 - A host that sends an old saved link on to the report sets `data-forwarding` before the map script runs.  The map then doesn’t load.
 
 `parcels` in `map.json` adds an optional layer of property lines with its own switch, on at first.  The outlines of the mapped properties and of a tract in focus belong to it, so with the switch off no property line is left.  A map without this layer always shows those outlines.  Take both from the same source.  It has a `label` for the switch, a `caption` for printouts and screen readers, a `source` for the map key and `rings`.  Give the date in both and say in both that the lines are not a survey, because a printout shows only the caption and the screen only the source.  Keep their source out of the general `sources` and `credits`, so it goes when the layer goes.  The lines are drawn below the outlines of the mapped properties, and zooming out ends where the last of them is in view.  An optional `area` is one outline, such as the edge of the picture below the lines.  Lines are then drawn only inside it, without a line along the cut, and zooming out ends with it instead.
@@ -29,9 +29,46 @@ The host marks the HTML element of `index.html` and changes nothing else in the 
 
 A name is drawn only where its box fits inside its own outline and `area` at the current zoom, so a long name in a narrow parcel appears closer up.  The text grows slowly with the zoom and usually stays between about 9 and 16 pixels.  Where it doesn’t fit, it first takes more lines and then gets up to a quarter smaller.  A slider makes all names smaller or larger, from 60% to 200%, but never smaller than 7 pixels.  Boxes are measured, and no side of an outline crosses one.  They keep clear of each other, of contour heights, marks and the controls of the page, and of a parcel that lies inside their own.  While the map only moves, a name stays where it is on the ground until that place leaves the screen or is taken, and printing doesn’t move it.  The switch of the property lines hides the names too, but fading the lines alone leaves them.  A layer that is off or fully faded takes no room.  The caption and the source show only while the names do, in print as well.
 
+## Report On The Public Map
+
+With one more mark the report opens on the map itself.  Without it everything stays as described above, which is also the way back.
+
+```html
+<html lang="en" data-public-map data-report-path="/meadow/report/" data-report-inline>
+```
+
+A Report button with a lock then takes the place of Open Report.  It asks for the PIN in a panel and shows the figures there, and the layers of the report join the list of layers.  The view, the other layers and the address stay as they are, when it opens and when it locks.  The button appears at the root and on the links of `reportOwner` and its tracts, and never on the link of another property.
+
+| Address | Who gets it | What it is |
+| --- | --- | --- |
+| `/map/access.mjs` | everyone | `access.mjs`, which asks for access and holds no report |
+| `/map/report.mjs` | an unlocked browser | `report.mjs`, which draws the report |
+| `/map/report.json` | an unlocked browser | figures, layers and links |
+| `/map/report/<id>.json` | an unlocked browser | the marks of one layer |
+
+`/map/access`, `/_tt/unlock`, `/_tt/logout` and `data-report-path` work as they do for the PIN page and the guard.  The host must refuse the last three addresses with a 401 to a browser without access, before it looks for a file and for every method, byte range and conditional request.  Answer them with `Cache-Control: private, no-store` either way, and serve only the layers of the report by their exact names.  If `access.mjs` doesn’t load, the button leads to `data-report-path`.
+
+`report.json` has these parts.  The browser works nothing out and shows every figure, range and note as supplied.
+
+- `note` says how the figures came about and stands below all of them.  `caption` joins the captions of a printout while a layer of the report is on.
+- `places` has one entry for everything and then one for each tract with its `ring`.  Each has an `id` and a `title`, and optionally `figures` with a `label`, a `value`, a `range` and a `note`, `rows` of a name and a value, and `text` with one entry for each paragraph.  The panel opens with the tract of the link.
+- `layers` is optional.  Each has an `id` of small letters, digits and hyphens, a `name`, a `note`, a six-digit hex `color` and a `shape`, either `dot` or `area`.  Optional are `one` for the name of a single mark, `detail` for a few words beside the name, `on` for a layer that starts switched on, `fade` from 0 to 100 and `below` for marks that lie under the property lines.
+- `links` is optional.  Each has a `label`, an `href` on the same host and an optional `note`.  A file opens beside the map.
+
+The file of a `dot` layer has `points`, which is one list of x, y, x, y and so on in map metres.  It can add `values` with one number or null for each dot, and then needs `about` and `unit` to say what the number means.  A tap close up tells of the nearest dot.  The file of an `area` layer has `areas`, each with a `ring` and a `note`.  A file loads when its layer is on for the first time.
+
+The page shows the report only between a fresh 204 from `/map/access` and the next reason to doubt it:
+
+- In the background, in the browser’s own cache and during an interruption everything of the report is covered, on the canvas as well.  It comes back after another 204.  Every five minutes, and when the window gets the focus, the page asks while the report stays visible.
+- A 401, a lock here or a lock in any other window removes the panel, the layers, the links and every mark from the page before anything else happens.  Requests on their way are stopped, and an answer that still arrives is ignored.
+- A lock clears the page first, then ends the access and asks `/map/access` whether it is gone.  Without a clear no, the page says so, and until then only the PIN opens the report again.
+- The PIN goes only into the header of one request that follows no redirect.  The page keeps no PIN.  The browser remembers under `map-report` that the report was open here, so that the next visit asks for access once.  A visitor without that mark causes no request.
+
+`guard.js` in an open report page and this page hear each other’s locks.  Run `node --test tests/report.browser.cjs` like the checks of the guard.  Its small host keeps the PIN, the access and the protected files for real, but the rules of the real host need checks of their own.
+
 ## Layers
 
-`layers.mjs` holds the list of layers.  Each has a switch, and each that is on has a slider that lets the photo through.  At 0 the layer is solid, at 100 it can’t be seen.  A slider only repaints and leaves the view alone.  It loads something only when its layer stood at 100 since the page opened and now shows for the first time.  A switch asks for all pictures that are still missing.  A layer at 100 takes no taps.  Contour lines have five colors to pick from and a free choice.  The browser remembers sliders, the size of the names and the color under `property-map-layers` in its local storage, and nothing is sent.  Switches start fresh with each visit.  Photo Only hides all layers until the next press.
+`layers.mjs` holds the list of layers.  Each has a switch, and each that is on has a slider that lets the photo through.  At 0 the layer is solid, at 100 it can’t be seen.  A slider only repaints and leaves the view alone.  It loads something only when its layer stood at 100 since the page opened and now shows for the first time.  A switch asks for all pictures that are still missing.  A layer at 100 takes no taps.  Contour lines have five colors to pick from and a free choice.  The browser remembers sliders, the size of the names and the color under `property-map-layers` in its local storage, and nothing is sent.  Sliders of the report’s layers are kept there too, by the `id` of the layer and without anything else of the report.  Switches start fresh with each visit.  Photo Only hides all layers until the next press.
 
 The photo is always the ground, and terrain lies on it.  Where no picture covers the ground, the page color shows.
 
@@ -89,7 +126,7 @@ Pass the current `target` to `fitView` with the unobscured rectangle in CSS pixe
 
 ## Reports And Access
 
-Keep report data, exports and report-specific scripts out of the initial page and shared layers, on a public and a protected map alike.  On a protected map, bind `openReport()` only to an explicit action on the report owner’s view.  The `load(signal)` callback must use the existing protected endpoint, honor cancellation and reject access failures.  Mount the result synchronously with `display(result)`.  Remove all report content and references with `clear()`.  On page exit, logout or access loss, call `select(null)` and discard the session.  The host must enforce access on each request, including direct downloads and byte ranges.
+Keep report data, exports and report-specific scripts out of the initial page and shared layers, on a public and a protected map alike.  The [report on the public map](#report-on-the-public-map) brings its own.  On a protected map, bind `openReport()` only to an explicit action on the report owner’s view.  The `load(signal)` callback must use the existing protected endpoint, honor cancellation and reject access failures.  Mount the result synchronously with `display(result)`.  Remove all report content and references with `clear()`.  On page exit, logout or access loss, call `select(null)` and discard the session.  The host must enforce access on each request, including direct downloads and byte ranges.
 
 ## Pond Footprints
 

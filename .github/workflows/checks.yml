@@ -21,7 +21,7 @@ jobs:
           node-version: "24"
       - run: python3 scripts/check_farm.py examples/meadow-bend
       - run: python3 -m unittest discover -s tests
-      - run: node --test tests/shared-map.test.mjs tests/parcel-layer.test.mjs tests/names.test.mjs
+      - run: node --test tests/shared-map.test.mjs tests/parcel-layer.test.mjs tests/names.test.mjs tests/report.test.mjs
       # The repository has no packages of its own, so the browser stays outside it.
       - name: Install the test browser
         run: |
@@ -30,3 +30,4 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
       - run: node --test tests/shared-viewer.browser.cjs
       - run: node --test tests/guard.browser.cjs
+      - run: node --test tests/report.browser.cjs

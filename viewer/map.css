@@ -29,14 +29,16 @@ canvas:focus-visible { outline: 3px solid #ffe58a; outline-offset: -3px }
 canvas:focus-visible + #aim { display: block }
 
 /* Top left */
-#bar { position: absolute; left: var(--left); top: var(--top); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 304px; max-width: calc(100% - var(--left) - var(--right) - 56px); background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005 }
+#bar { position: absolute; left: var(--left); top: var(--top); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); width: 304px; max-width: calc(100% - var(--left) - var(--right) - 56px); background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005 }
 #bar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 3px 2px; color: var(--green); font-size: 12px; font-weight: 600; line-height: 1.1 }
 #bar button:first-child { border-radius: 10px 0 0 10px }
-#bar button:last-child { border-radius: 0 10px 10px 0 }
+#bar button:last-child, #bar button:has(+ [hidden]) { border-radius: 0 10px 10px 0 }
 #bar button + button { box-shadow: inset 1px 0 0 var(--line) }
 #bar svg { width: 18px; height: 18px }
 #bar button:is(.hot,[aria-expanded=true]) { background: var(--green); color: white; box-shadow: none }
 #bar button:not(.hot,[aria-expanded=true]):hover { background: var(--soft) }
+#bar:has(#reports:not([hidden])) { width: 388px }
+#reports.open .shackle, #reports:not(.open) .sheet { display: none }
 
 /* Right */
 #tools { position: absolute; right: var(--right); top: var(--top); display: grid; gap: 7px }
@@ -60,7 +62,8 @@ canvas:focus-visible + #aim { display: block }
 #open:hover { background: #11543e }
 
 /* A message about the ruler or the location */
-#message { position: absolute; top: var(--top); left: calc(var(--left) + 316px); right: calc(var(--right) + 56px); margin: 0 auto; width: fit-content; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 7px 10px 7px 14px; border-radius: 9px; background: #1b1f1aee; color: white; font-size: 14px }
+main:has(#reports:not([hidden])) #message { --bar: 400px }
+#message { position: absolute; top: var(--top); left: calc(var(--left) + var(--bar,316px)); right: calc(var(--right) + 56px); margin: 0 auto; width: fit-content; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 7px 10px 7px 14px; border-radius: 9px; background: #1b1f1aee; color: white; font-size: 14px }
 #message button { min-height: 36px; padding: 0 12px; border: 1px solid #fff8; border-radius: 6px; background: none; color: white }
 
 /* Panels */
@@ -72,6 +75,33 @@ h2 { font-size: 15.5px }
 #lock a { display: inline-block; padding: 10px 0; color: var(--green) }
 .close, .shut { width: 44px; height: 44px; color: var(--mut); background: none; font-size: 22px; line-height: 1 }
 .close { float: right; margin: -10px -12px 4px 8px }
+/* The report on the map.  Nothing of it shows while the host is asked again. */
+.covered :is(#report,.trees,.more) { visibility: hidden !important }
+#report form > * + * { margin-top: 10px }
+#report label { display: block; font-weight: 600 }
+#pin { display: block; width: 100%; height: 48px; padding: 0 0 0 .5em; border: 1.5px solid #819987; border-radius: 9px; background: #f9fbf7; font-size: 22px; letter-spacing: .5em; text-align: center }
+.pair { display: flex; gap: 8px }
+#report form button { flex: 1; min-height: 46px; border-radius: 9px; font-weight: 600 }
+#unlock { background: var(--green); color: white }
+#unlock:disabled { opacity: .75; cursor: default }
+#later, .plain { border: 1px solid #b9c2b5 }
+#answer { color: #962c15; font-weight: 600 }
+#answer:empty { display: none }
+.plain { display: block; min-height: 44px; margin-top: 10px; padding: 0 14px; border-radius: 8px; color: var(--green); font-weight: 600 }
+.place select { display: block; width: 100%; height: 44px; margin-top: 4px; padding: 0 10px; border: 1px solid #b9c2b5; border-radius: 8px; background: white; font: inherit; font-weight: 400; color: inherit }
+#report h2 + .place, .figures, #report dl, #report ul { margin-top: 11px }
+.figures { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 8px }
+.figures p { margin: 0; padding: 9px 11px; border-radius: 9px; background: var(--soft) }
+.figures :is(span,b,small) { display: block }
+.figures b { font-size: 21px; line-height: 1.25 }
+#report dl { margin-bottom: 0 }
+#report dl div { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-top: 1px solid var(--line) }
+#report dd { margin: 0; text-align: right; font-weight: 600 }
+.note { color: #4b544e; font-size: 13px }
+#report div > .note, #report div > p { margin-top: 11px }
+#report ul { padding: 0; list-style: none }
+#report li a { display: flex; align-items: center; min-height: 44px; color: var(--green); font-weight: 600 }
+#report li small { display: block; margin-top: -8px }
 #layers { position: absolute; z-index: 2; right: calc(var(--right) + 54px); top: var(--top); width: 340px; max-width: calc(100% - var(--left) - var(--right) - 54px); max-height: calc(100% - var(--top) - var(--bottom)); display: flex; flex-direction: column; font-size: 14.5px }
 .head { flex: none; display: flex; align-items: center; justify-content: space-between; padding-left: 16px; border-bottom: 1px solid var(--line) }
 .list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 16px 14px }
@@ -108,6 +138,9 @@ small { font-size: 12.5px; color: #4b544e }
 .inks :is([aria-pressed=true],.own)::before { border-color: white; box-shadow: 0 0 0 2.5px var(--green) }
 .inks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer }
 .inks label:focus-within { outline: 2px solid #0b573b; outline-offset: -3px; border-radius: 9px }
+#more { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 12px; padding: 0; border-top: 1px solid var(--line); text-align: left; color: var(--green); font-weight: 600 }
+#more svg { width: 18px; height: 18px }
+#more small { display: block; font-weight: 400 }
 #reset { min-height: 44px; margin-top: 10px; padding: 0 12px; border: 1px solid #b9c2b5; border-radius: 8px }
 
 /* Samples in the list and the key */
@@ -118,12 +151,15 @@ small { font-size: 12.5px; color: #4b544e }
 .mark.pond { border: 2px solid #075989; border-radius: 9px 8px 10px 7px; background: #6cc6e85c }
 .mark.ramp { border-radius: 4px; box-shadow: 0 0 0 1px #0005; background: linear-gradient(135deg,#1f8a70,#8fd07a,#f4e58f,#ef9b4d,#c43d2b) }
 .mark.contour { height: 0; border-top: 3px solid var(--contour,#ffd28a); box-shadow: 0 0 0 1px #0009 }
+.mark.dot { width: 14px; height: 14px; margin: 0 2px; border: 2px solid white; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px #0007 }
+.mark.area { border: 2px solid var(--c); border-radius: 5px; background: color-mix(in srgb,var(--c) 22%,transparent) }
 .mark.low { border: 1.5px solid #aa6200; border-radius: 9px 7px 9px 8px; background: #ffc943 }
 
 /* An upright phone */
 @media (max-width: 780px) and (min-height: 501px) {
   :root { --in: 14px }
   #bar { width: 232px }
+  #bar:has(#reports:not([hidden])) { width: 306px }
   #tools { top: calc(var(--top) + 58px); justify-items: end }
   .group { display: grid; background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005; overflow: hidden }
   #tools .group button { border-radius: 0; box-shadow: none }
@@ -136,6 +172,8 @@ small { font-size: 12.5px; color: #4b544e }
   #open { padding: 0 15px 0 12px; font-size: 14px }
   #message { left: var(--left); right: calc(var(--right) + 56px); top: calc(var(--top) + 58px); margin: 0 }
   aside { left: var(--left); right: var(--right); width: auto; top: auto; bottom: var(--bottom); max-height: min(56%,460px); font-size: 15px }
+  /* Under the bar, so that the number keys of the phone never cover it. */
+  #report.asking { top: calc(var(--top) + 58px); bottom: auto; right: calc(var(--right) + 56px); max-height: none }
   #layers { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; height: min(48%,430px); max-height: none; padding-bottom: env(safe-area-inset-bottom); border-radius: 16px 16px 0 0; font-size: 15.5px }
   #layers h2 { font-size: 16px }
   .list { padding-inline: 18px }
@@ -148,13 +186,14 @@ small { font-size: 12.5px; color: #4b544e }
 /* While a slider moves, only its own row covers the map. */
 @media (max-width: 780px), (max-height: 500px) {
   #layers.sliding { background: none; box-shadow: none }
-  .sliding :is(.head,h3,.row,#reset) { visibility: hidden }
+  .sliding :is(.head,h3,.row,#reset,#more) { visibility: hidden }
   .sliding .live { visibility: visible; margin-inline: -8px; padding-inline: 8px; border-color: transparent; border-radius: 10px; background: white; box-shadow: 0 2px 10px #0006 }
 }
 /* A phone on its side */
 @media (max-height: 500px) {
   :root { --in: 10px }
   #bar { width: 270px }
+  #bar:has(#reports:not([hidden])) { width: 318px }
   #tools { grid-template-columns: repeat(6,44px); justify-content: end; gap: 5px }
   #north { grid-column: 6 }
   #message { left: var(--left); right: auto; top: calc(var(--top) + 56px); margin: 0; max-width: 46% }
@@ -179,6 +218,7 @@ small { font-size: 12.5px; color: #4b544e }
 }
 @media (max-width: 359px) {
   #bar { width: 200px }
+  #bar:has(#reports:not([hidden])) { width: 240px }
   #bar button { font-size: 11px }
   #open { font-size: 13px; padding: 0 12px 0 10px }
   main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 140px) }

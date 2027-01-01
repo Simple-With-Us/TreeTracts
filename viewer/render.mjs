@@ -359,6 +359,15 @@ export function renderer(canvas, data, changed = () => {}) {
     }
     if (layers.photo) tiles.draw(g,ground,sharpness);
     layer(layers.relief,g => { for (const { draw } of terrain) draw?.(g); });
+    // A report adds its layers in pixels of the page, some below the lines and some above them.
+    const more = below => {
+      if (!paint.more) return;
+      g.save();
+      g.setTransform(ratio,0,0,ratio,0,0);
+      paint.more(below,view,ground,layer);
+      g.restore();
+    };
+    more(true);
 
     function stroke(g, line, color, weight, dash = []) {
       g.strokeStyle = color; g.lineWidth = weight/s;
@@ -478,6 +487,7 @@ export function renderer(canvas, data, changed = () => {}) {
       g.strokeStyle = kind === 'culvert' ? '#fff' : kind === 'historical' ? '#075989' : '#674572';
       g.lineWidth = 2*thick; g.stroke(p);
     }
+    more(false);
     paint.names = [];
     layer(layers.names,g => { paint.names = names(g,view,width,height,ground,taken,layers.size,Boolean(controls)); });
     return point => [
