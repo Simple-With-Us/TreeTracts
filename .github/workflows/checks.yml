@@ -31,3 +31,37 @@ jobs:
       - run: node --test tests/shared-viewer.browser.cjs
       - run: node --test tests/guard.browser.cjs
       - run: node --test tests/report.browser.cjs
+
+  # The full report in farm/ is a static page.  Its tests run against a folder put together from
+  # the committed data and code, with made-up height pictures and no photos.  They take about a
+  # quarter of an hour on one runner, so four share them.  The fifth part runs the layout tests
+  # again in a font as wide as a phone may use.
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, wide-font]
+    defaults:
+      run:
+        working-directory: tests/farm-e2e
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/farm-e2e/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:unit
+        if: matrix.part == 1
+      - run: npx playwright install --with-deps chromium
+      - name: Use a wide font
+        if: matrix.part == 'wide-font'
+        run: |
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core
+          export FONTCONFIG_FILE="$PWD/wide-font.conf"
+          fc-match system-ui | grep "DejaVu Sans"
+          echo "FONTCONFIG_FILE=$FONTCONFIG_FILE" >> "$GITHUB_ENV"
+      - run: npx playwright test ${{ matrix.part == 'wide-font' && 'clusters.spec iphone-fixes.spec large-text.spec phone-sheet.spec pine-acres.spec sidebar.spec wide-words.spec' || format('--shard={0}/4', matrix.part) }}

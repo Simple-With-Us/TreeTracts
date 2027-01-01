@@ -4,9 +4,15 @@ TreeTracts maps tree farms in East Texas.  Explore aerial photographs, compare 
 
 ## What’s Here
 
-This repository defines a portable farm package for the web map and a planned iPhone app.  Each property has a separate folder with a manifest and boundary files.  A farm can start with one boundary and add dated photos, observations or terrain later.
+| Folder | What it holds |
+|---|---|
+| [`viewer/`](viewer/README.md) | The map everybody can open, the report on it, the PIN page and the lock |
+| [`farm/`](farm/README.md) | The full report of the family farm:  page, data, packer and download tables |
+| `scripts/`, `examples/` | The checker for farm packages and two made-up farms |
 
-The [shared map](viewer/README.md) shows imagery, terrain and drainage of several properties and links to a protected report.  The live report still comes from [Personal-Site](https://github.com/Simple-With-Us/Personal-Site/tree/main/farm).  Changes here have no effect on a published map until a host takes them over.
+This repository also defines a portable farm package for the web map and a planned iPhone app.  Each property has a separate folder with a manifest and boundary files.  A farm can start with one boundary and add dated photos, observations or terrain later.
+
+The [shared map](viewer/README.md) shows imagery, terrain and drainage of several properties and links to a protected report.  The [full report](farm/README.md) has more photo dates, comparisons and downloads, behind the PIN.  Merging here has no effect on a published map until a host takes it over.
 
 ## Prepare Existing Photo Layers
 
