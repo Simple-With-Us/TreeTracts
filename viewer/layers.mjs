@@ -18,7 +18,7 @@ function kept() {
   let ink = INKS[0][0], size = 100;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    for (const [id, value] of Object.entries(saved?.fades ?? {}).slice(0,60)) if (named(id) && percent(value)) fades[id] = value;
+    for (const [id, value] of Object.entries(saved?.fades ?? {}).slice(-60)) if (named(id) && percent(value)) fades[id] = value;
     if (color(saved?.ink)) ink = saved.ink;
     if (sized(saved?.size)) size = saved.size;
   } catch { /* blocked or not ours */ }

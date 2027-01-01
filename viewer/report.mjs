@@ -81,6 +81,7 @@ export function squares(points) {
 export const dotSize = (scale, below) => Math.max(.9,Math.min(below ? 5 : 8,scale*2.6));
 const CLOSE = 1;   // pixels per metre from where a tap means a tree and not a tract
 const REACH = 16;
+const start = words => words[0].toUpperCase() + words.slice(1);
 
 // `get` reads one protected file, `changed` asks for a new picture.
 export async function openReport(get, changed) {
@@ -191,7 +192,6 @@ export async function openReport(get, changed) {
     }
     if (best) {
       const [l, value, about, unit] = best;
-      const start = words => words[0].toUpperCase() + words.slice(1);
       notes.unshift([start(l.one ?? l.name) + '.',...(value == null ? [] : [start(about) + ' ~' + value + ' ' + unit + '.']),l.note].join('\u00a0 '));
     }
     return notes;
@@ -246,8 +246,13 @@ export async function openReport(get, changed) {
     make('button','Lock Report',root,'plain lock').onclick = act.lock;
   }
 
+  // What a printout with these layers has to say about them.
+  function paper(on) {
+    return [note,...layers.filter(l => on[l.id]).map(l => start(l.name) + ': ' + l.note)].join('\u00a0 ');
+  }
+
   return {
-    caption, layers, load, status, draw, hit, panel,
+    caption, layers, load, status, draw, hit, panel, paper,
     // Nothing of it stays behind in this page.
     close() {
       closed = true;

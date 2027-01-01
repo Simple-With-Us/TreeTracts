@@ -200,27 +200,35 @@ small { font-size: 12.5px; color: #4b544e }
   #message { left: var(--left); right: auto; top: calc(var(--top) + 56px); margin: 0; max-width: 46% }
   aside { top: calc(var(--top) + 54px); max-height: calc(100% - var(--top) - var(--bottom) - 54px); width: min(340px,48%) }
   /* The number keys leave only the top, so the field and the answer are all there. */
-  #report.asking { top: var(--top); width: min(420px,100% - var(--left) - var(--right) - 150px); padding-block: 10px }
+  #report.asking { top: var(--top); width: min(420px,100% - var(--left) - var(--right) - 310px); padding-block: 10px }
   #ask:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px 10px }
   #ask > * { margin: 0 !important }
   #ask :is(h2,.stay) { display: none }
   #ask label, #answer { grid-row: 1 }
+  #pin, #ask .pair { grid-row: 2 }
   #layers { top: 0; right: 0; bottom: 0; width: clamp(300px,50%,350px); max-width: 100%; max-height: none; padding-right: env(safe-area-inset-right); border-radius: 16px 0 0 16px }
   main:has(#layers:not([hidden])) :is(#tools,#open) { display: none }
+}
+/* The cross does the same as Not Now. */
+@media (max-height: 500px) and (max-width: 520px) {
+  #later { display: none }
 }
 /* Two rows of tools where one would reach the bar. */
 @media (max-height: 500px) and (max-width: 680px) {
   #bar { max-width: calc(100% - var(--left) - var(--right) - 150px) }
+  #report.asking { width: min(420px,100% - var(--left) - var(--right) - 150px) }
   #tools { grid-template-columns: repeat(3,44px) }
   #north { grid-column: 3 }
 }
 @media (max-height: 500px) and (max-width: 460px) {
   #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 56px) }
+  #report.asking { width: min(420px,100% - var(--left) - var(--right) - 56px) }
   #tools { grid-template-columns: 44px }
   #north { grid-column: 1 }
 }
 @media (max-height: 430px) and (max-width: 460px) {
   #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 103px) }
+  #report.asking { width: min(420px,100% - var(--left) - var(--right) - 103px) }
   #bar button { font-size: 11px }
   #tools { grid-template-columns: 44px 44px }
 }
@@ -231,10 +239,14 @@ small { font-size: 12.5px; color: #4b544e }
   #open { font-size: 13px; padding: 0 12px 0 10px }
   main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 140px) }
 }
+#paper { display: none }
 @media print {
   :root { background: white }
   main { position: static; overflow: visible; break-inside: avoid }
   h1, #lack, #bar, #tools, #aim, #layers, #message, #open, #foot, aside { display: none !important }
   canvas { width: auto; height: auto; max-width: 100%; max-height: 80vh; margin-inline: auto; object-fit: contain; background: none; print-color-adjust: exact; -webkit-print-color-adjust: exact }
   footer { position: static; width: auto; height: auto; clip-path: none; white-space: normal; padding: 8px 16px; font-size: 13px }
+  #paper { display: block; margin: 4px 0 0; font-size: 11px }
+  #paper:empty { display: none }
+  main:has(#paper:not(:empty)) canvas { max-height: 72vh }
 }

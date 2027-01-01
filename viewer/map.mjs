@@ -243,9 +243,12 @@ function captions() {
   if (active.water) values.push(model.waterLabel);
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
   if (active.names && model.parcels?.owners) values.push(model.parcels.owners.caption);
-  if (report && access.state === 'open' && Object.values(trees(active)).some(Boolean)) values.push(report.caption);
+  const dots = report && access.state === 'open' && Object.values(trees(active)).some(Boolean);
+  if (dots) values.push(report.caption);
   // The map itself shows only the line of the photo.  The key and a printout have all of them.
   $('#caption').textContent = values.join(' · ');
+  // On paper the panel with the notes is missing.
+  if ($('#paper')) $('#paper').textContent = dots ? report.paper(trees(active)) : '';
   $('#parcel-note').hidden = !(active.parcels && model.parcels);
   $('#name-note').hidden = !(active.names && model.parcels?.owners);
   $('#ground-note').hidden = !active.relief;
@@ -399,15 +402,19 @@ function follow(state, waiting = false) {
     // Not even a printout keeps what the screen may not show.
     if (state !== 'open') restoreScreen();
     redraw();
+  } catch (error) {
+    // Better an empty canvas than an old picture with the report on it.
+    if (state !== 'open') canvas.width += 0;
+    throw error;
   } finally {
     if (state === 'locked') {
       if (active?.closest('.more')) $('#layers').focus({ preventScroll: true });
       list.remove();
       offer();
     }
+    if (model) captions();
+    schedule();
   }
-  if (model) captions();
-  schedule();
   if (state !== 'open') return;
   if (!report && !reading) fetchReport();
   if (held?.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true });
@@ -527,8 +534,14 @@ async function lock() {
   dismiss();
   $('#reports').focus({ preventScroll: true });
   if (await done || access.state !== 'locked') return;
+  const words = 'The report is closed here, but the host didn\u2019t confirm the lock.\u00a0 This browser may still have access.';
+  // Somebody may be typing the PIN by now.
+  if (!$('#ask').hidden) {
+    $('#answer').textContent = words;
+    return;
+  }
   openPanel($('#reports'));
-  tell('The report is closed here, but the host didn\u2019t confirm the lock.\u00a0 This browser may still have access.','Lock Again',lock);
+  tell(words,'Lock Again',lock);
 }
 function connect({ reportAccess }) {
   access = reportAccess(follow);
@@ -558,7 +571,8 @@ function connect({ reportAccess }) {
       refused: 'This browser didn\u2019t keep the access.\u00a0 Allow cookies for this site and try again.',
       unknown: 'Check your connection and try again.',
     }[result] ?? 'The report is unavailable.\u00a0 Try again shortly.';
-    $('#pin').focus({ preventScroll: true });
+    // Nobody is called back from another part of the map.
+    if (document.activeElement === document.body || $('#report').contains(document.activeElement)) $('#pin').focus({ preventScroll: true });
   };
 }
 // The map doesn't wait for this.  Without it the button leads to the full report.
@@ -585,6 +599,8 @@ $('#open').onclick = async () => {
 };
 $('#info').onclick = () => {
   const open = $('#key').hidden;
+  // After a lock that the host hasn't confirmed somebody may want to try again.
+  if (open && access) $('#lock').hidden = access.state === 'locked' && !(access.doubtful && offered());
   dismiss();
   if (open) reveal($('#key'),$('#info'));
   $('#info').setAttribute('aria-expanded',String(open));

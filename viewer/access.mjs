@@ -35,10 +35,23 @@ export function reportAccess(changed) {
   }
   // Only that somebody opened the report here, so a stranger's visit asks nothing.
   function remember(open) { mark(BEFORE,open); }
+  // Whether the note of the last lock is still there, from here or from guard.js.
+  // Where the browser blocks it nobody knows, and the lock counts.
+  function announced(blocked = false) {
+    try { return (localStorage.getItem(NAME) ?? '').startsWith(NAME); } catch { return blocked; }
+  }
   // The host hasn't confirmed the last lock.  Kept, because a reload must not forget it.
-  function doubt(yes) {
-    unsure = yes;
-    mark(UNSURE,yes);
+  // A lock from elsewhere whose note is gone again has been settled there.
+  function doubt(own) {
+    unsure ||= own || announced(true);
+    if (announced()) mark(UNSURE,true);
+  }
+  const doubtful = () => unsure || marked(UNSURE) || announced();
+  // Only a 401 or the PIN does this.  Other windows hear that the note is gone.
+  function settle() {
+    unsure = false;
+    mark(UNSURE,false);
+    if (announced()) mark(NAME,false);
   }
   function drop() {
     remember(false);
@@ -61,8 +74,8 @@ export function reportAccess(changed) {
   async function ask(firm) {
     try {
       const status = await host(ACCESS,{},undefined,firm);
-      if (status === 204) return 'open';
-      return status === 408 || status === 429 || status >= 500 ? 'unknown' : 'locked';
+      // Anything else, such as a page or a redirect (0), says nothing about the access.
+      return status === 204 ? 'open' : status === 401 ? 'locked' : 'unknown';
     } catch {
       return 'unknown';
     }
@@ -78,14 +91,19 @@ export function reportAccess(changed) {
     if (mine !== turn) return 'stale';
     // The host may not have heard of the last lock yet, here or in another window.
     // Until it says so itself, only the PIN opens the report.
-    if (answer === 'locked') doubt(false);
-    else if (answer === 'open' && (unsure || marked(UNSURE))) answer = 'locked';
+    if (answer === 'locked') settle();
+    else if (answer === 'open' && doubtful()) answer = 'locked';
     if (answer === 'open') {
       remember(true);
       // The answer came too late for a page that has left the screen.
       become(background() ? 'covered' : 'open');
     } else if (answer === 'locked') drop();
+    else resume();
     return answer;
+  }
+  // A covered report goes on asking by itself when a question for it came to nothing.
+  function resume() {
+    if (state === 'covered') check(false);
   }
   async function unlock(pin) {
     const mine = leave();
@@ -100,8 +118,9 @@ export function reportAccess(changed) {
       });
     } catch { /* no connection */ }
     if (mine !== turn) return 'stale';
+    if (!ok) resume();
     if (!ok) return status === 429 ? 'wait' : status === 401 || status === 403 ? 'wrong' : status ? 'unavailable' : 'unknown';
-    doubt(false);
+    settle();
     // Only the host knows whether the browser kept the access.
     const answer = await open();
     return answer === 'locked' ? 'refused' : answer;
@@ -118,7 +137,7 @@ export function reportAccess(changed) {
       const done = await ask(true) === 'locked';
       // For a window that opened the report while the lock was on its way.
       if (done) tell(NAME);
-      if (done && ending === mine) doubt(false);
+      if (done && ending === mine) settle();
       return done;
     })();
     return ending;
@@ -132,9 +151,12 @@ export function reportAccess(changed) {
     for (let pause = 250; ; pause = Math.min(2*pause,SLOWEST)) {
       const answer = await ask();
       if (mine !== turn) return;
-      if (answer === 'open') return become('open');
-      if (answer === 'locked') {
+      if (answer === 'open' && !doubtful()) return become('open');
+      if (answer !== 'unknown') {
+        // Also where this page slept in the browser's own cache during a lock that failed.
         drop();
+        if (answer === 'open') return;
+        settle();
         // Others find out by asking.  The access may be back before they do.
         tell(CHECK);
         return;
@@ -165,16 +187,23 @@ export function reportAccess(changed) {
       return;
     }
     leave();
-    unsure = true;
     drop();
+    doubt(false);
   }
   addEventListener('storage',event => {
-    if (event.key === NAME && event.newValue) hear(event.newValue);
+    if (event.key !== NAME) return;
+    if (event.newValue) hear(event.newValue);
+    // By now there may be a newer lock with a note of its own.
+    else if (!announced()) settle();
   });
+  // A lock in the full report leads to a map, which can find out how it went.
+  if (announced()) ask().then(answer => { if (answer === 'locked') settle(); });
 
   // A phone can put the page in the background while it draws the printout.
   addEventListener('beforeprint',() => { printing = true; });
   addEventListener('afterprint',() => { printing = false; });
+  // Some print dialogs leave print media without that event.
+  matchMedia('print').addEventListener('change',event => { if (!event.matches) printing = false; });
   document.addEventListener('visibilitychange',() => {
     if (background() && printing) return;
     printing = false;
@@ -192,5 +221,7 @@ export function reportAccess(changed) {
     get state() { return state; },
     // Whether the report was open here before, so it may come back by itself.
     get before() { return marked(BEFORE); },
+    // Whether a lock is still open, so that this browser may have access.
+    get doubtful() { return doubtful(); },
   };
 }
