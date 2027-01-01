@@ -203,7 +203,10 @@ small { font-size: 12.5px; color: #4b544e }
   #tools #zoom button + button { box-shadow: inset 1px 0 0 #0003 }
   #foot { max-width: calc(100% - var(--left) - var(--right) - 98px) }
 }
-@media (max-height: 265px) { #zoom { display: none } }
+@media (max-height: 265px) {
+  #zoom { display: none }
+  #foot { max-width: calc(100% - var(--left) - var(--right)) }
+}
 /* While a slider moves, only its own row covers the map. */
 @media (max-width: 780px), (max-height: 500px) {
   #layers.sliding { background: none; box-shadow: none }

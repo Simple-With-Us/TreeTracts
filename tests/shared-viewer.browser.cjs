@@ -812,6 +812,18 @@ test('the controls name no property, keep apart and stay on the screen at every 
     }
     await page.getByRole('button', { name: 'Close map layers' }).click();
   }
+  // The lowest window has no zoom buttons, and the foot gets their room.
+  for (const [height, shown, free] of [[300,true,98],[260,false,0]]) {
+    await page.setViewportSize({ width: 440, height });
+    assert.equal(await page.locator('#plus').isVisible(), shown);
+    const most = await page.locator('#foot').evaluate(el => {
+      el.style.width = '999px';
+      const { width } = el.getBoundingClientRect();
+      el.style.width = '';
+      return width;
+    });
+    assert.equal(most, 440 - 20 - free, `room for the foot at ${height}`);
+  }
 });
 
 test('print media exit restores the camera with early or missing afterprint and allows gestures', async t => {
