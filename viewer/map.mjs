@@ -15,8 +15,6 @@ const phone = window.matchMedia('(max-width: 780px) and (min-height: 501px)');
 let model, selection, paint, outlines, extent, bounds, place, view, hit, loaded, extras, slow;
 let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
-// Layers whose pictures were asked for.
-const asked = new Set();
 const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
 const isPublic = publicMap === '' || publicMap === 'true';
@@ -92,12 +90,10 @@ const list = layerList($('#layers'),picked => {
   $('#only span').textContent = list.photoOnly ? 'Show Overlays' : 'Photo Only';
   // A slider only repaints, unless its layer shows for the first time.  Pictures that
   // didn't come are asked for again by a switch, never by a slider.
-  if (picked || visible().some(name => !asked.has(name))) load();
-  else captions();
+  load(Boolean(picked));
   schedule();
 });
 function layers() { return list.state(); }
-function visible() { return Object.entries(layers()).filter(([, solid]) => solid).map(([name]) => name); }
 function redraw() {
   // This takes the place of a frame that still waits.
   cancelAnimationFrame(frame);
@@ -294,9 +290,8 @@ async function prepare() {
   model = data; paint = draw; selection = state; outlines = shapes;
 }
 // Only the pictures of the layers that are on.  The map is in use meanwhile.
-function load() {
-  visible().forEach(name => asked.add(name));
-  paint.load(layers());
+function load(again = true) {
+  paint.load(layers(),again);
   captions();
 }
 

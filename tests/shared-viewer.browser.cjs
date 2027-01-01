@@ -443,6 +443,39 @@ test('a public map with a missing picture comes back without asking for anything
   assert.deepEqual(errors,[]);
 });
 
+test('a layer that shows for the first time through its slider asks for nothing that failed', async t => {
+  const asked = [], count = key => asked.filter(path => path === key).length;
+  const data = { ...layered, rasters: [['terrain-7.png',[0,0,400,400]],['base.webp',[0,0,400,400]]],
+    tiles: [{ name: 'field-1', area: [0,0,400,400], levels: [{ size: 400, from: .01 }] }] };
+  // The fixture refuses every picture.
+  const page = await fixturePage(t, { width: 900, height: 700 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: data }));
+  page.on('request', request => asked.push(new URL(request.url()).pathname));
+  const settled = () => page.waitForFunction(() => document.querySelector('#photo-line').textContent.startsWith('A picture is missing'));
+  const base = '/map/base.webp', piece = '/map/tiles/field-1/0/0_0.webp', terrain = '/map/terrain-7.png';
+  await settled();
+  await layerPanel(page);
+  await page.locator('#relief').check();
+  await slide(page,'relief',100);
+  await page.reload();
+  await settled();
+  await layerPanel(page);
+  asked.length = 0;
+  const comes = (path, act) => Promise.all([page.waitForRequest('**' + path),act()]);
+  await comes(piece,() => page.locator('#relief').check());
+  await settled();
+  // The switch asks again for what failed, but the terrain can't be seen yet.
+  assert.deepEqual([base,piece,terrain].map(count), [1,1,0]);
+  await comes(terrain,() => slide(page,'relief',99));
+  for (const value of [100,50,100,0]) await slide(page,'relief',value);
+  await settled();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual([base,piece,terrain].map(count), [1,1,1]);
+  await comes(piece,() => page.locator('#contour').check());
+  await settled();
+  assert.deepEqual([base,piece,terrain].map(count), [2,2,2]);
+});
+
 test('compact controls and contour captions leave the camera usable through resize and north reset', async t => {
   const data = {
     ...map,
