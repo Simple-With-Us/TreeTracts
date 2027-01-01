@@ -19,10 +19,15 @@ const pin=document.getElementById('pin'),error=document.getElementById('error'),
 document.querySelector('form').addEventListener('submit',async event=>{
  event.preventDefault();if(button.disabled)return;
  button.disabled=true;button.textContent='Checking…';error.textContent='';
+ // The notes of locks from before this PIN, as in access.mjs.  The map would ask for the PIN again.
+ let notes=[],old;try{notes=Object.keys(localStorage).filter(key=>key.startsWith('map-lock-'));old=localStorage.getItem('map-locked')}catch{}
  try {
   const r=await fetch('/_tt/unlock',{cache:'no-store',credentials:'same-origin',redirect:'error',headers:{Authorization:'Basic '+btoa('map:'+pin.value)}});
   pin.value='';
-  if(r.ok&&(await r.text()).trim()==='ok'){location.reload();return}
+  if(r.ok&&(await r.text()).trim()==='ok'){
+   try{for(const note of notes)localStorage.removeItem(note);if(old&&!old.includes('map-lock-'))localStorage.setItem('map-settled',old)}catch{}
+   location.reload();return
+  }
   error.textContent=r.status===429?'Too many tries.\u00a0 Wait a moment and try again.':r.status===403||r.status===401?'That PIN didn’t match.\u00a0 Try again.':'The report is unavailable.\u00a0 Try again shortly.';
  }catch{error.textContent='Check your connection and try again.'}
  button.disabled=false;button.textContent='Open Report';pin.focus();

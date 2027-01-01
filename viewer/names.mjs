@@ -10,7 +10,7 @@ const font = size => '600 ' + size + 'px "Segoe UI",system-ui,sans-serif';
 // huge.  The visitor's own size comes on top, but no text gets too small to read.
 export const textSize = (scale, own = 1) => Math.max(7,PLAIN*own*Math.min(1.35,Math.max(.8,(scale/.5)**.18)));
 
-function inside(ring, x, y) {
+export function inside(ring, x, y) {
   let odd = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [ax,ay] = ring[i], [bx,by] = ring[j];

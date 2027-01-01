@@ -19,6 +19,7 @@
       <button id="all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Show All</button>
       <button id="info" aria-expanded="false" aria-controls="key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3M4 12h3M4 18h3M11 6h9M11 12h9M11 18h9"/></svg>Map Key</button>
       <button id="only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Photo Only</span></button>
+      <button id="reports" aria-expanded="false" aria-controls="report" hidden><svg class="shackle" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><svg class="sheet" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/></svg>Report</button>
     </div>
     <div id="message" hidden>
       <p role="status"></p>
@@ -51,6 +52,7 @@
         <div class="row"><label><input type="checkbox" role="switch" id="contour"><i class="mark contour"></i><span>contour lines</span></label>
           <div class="inks" role="group" aria-label="Color of the contour lines"></div></div>
         <div class="row"><label><input type="checkbox" role="switch" id="lows"><i class="mark low"></i><span>low spots <small>modeled</small></span></label></div>
+        <button id="more" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>tree layers <small>open with the report</small></span></button>
         <button id="reset" hidden>Reset All Sliders</button>
       </div>
     </section>
@@ -69,14 +71,25 @@
       <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
     </aside>
     <aside id="detail" tabindex="-1" aria-label="Details" hidden><button class="close" aria-label="Close details">×</button><div></div></aside>
-    <aside id="report" tabindex="-1" aria-label="Report" hidden><button class="close" aria-label="Close report">×</button><div></div></aside>
+    <aside id="report" tabindex="-1" aria-label="Report" hidden><button class="close" aria-label="Close report">×</button>
+      <form id="ask" hidden>
+        <h2>Farm Report</h2>
+        <label for="pin">4-Digit PIN</label>
+        <input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="current-password" aria-describedby="answer">
+        <p id="answer" role="alert"></p>
+        <p class="pair"><button id="unlock" type="submit">Unlock</button><button id="later" type="button">Not Now</button></p>
+        <p class="stay"><small>This browser will remember your access for 180 days.</small></p>
+      </form>
+      <p id="wait" hidden>Access can’t be checked right now.  The report comes back by itself.</p>
+      <div></div>
+    </aside>
     <div id="foot">
       <div><output id="scale"></output><span id="compass" aria-hidden="true">N <span>↑</span></span></div>
       <p><strong id="selection"></strong><span id="photo-line"></span></p>
     </div>
     <button id="open" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/></svg>Open Report</button>
     <p id="lack" role="status"></p>
-    <footer><span id="caption"></span></footer>
+    <footer><span id="caption"></span><p id="paper"></p></footer>
   </main>
 </body>
 </html>

@@ -12,13 +12,19 @@
   // This page alone locks nothing, so it tells nobody while the access lasts or
   // from inside another page.
   (async () => {
-    const name = 'map-locked';
-    let done = window !== top;
+    const name = 'map-locked', mark = 'map-lock-';
+    let done = window !== top, noted = false;
+    try { noted = Object.keys(localStorage).some(key => key.startsWith(mark)); } catch { /* blocked */ }
     function tell(what) {
       if (done) return;
       done = true;
-      try { localStorage.setItem(name,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
-      try { new BroadcastChannel(name).postMessage(what); } catch { /* unsupported */ }
+      let words = what;
+      if (what === name) {
+        const note = mark + Date.now() + '-' + Math.random();
+        try { localStorage.setItem(note,'1'); words += ' ' + note; } catch { /* blocked */ }
+      }
+      try { localStorage.setItem(what,words + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+      try { new BroadcastChannel(name).postMessage(words); } catch { /* unsupported */ }
     }
     // Somebody who leaves before the answer still lets the reports ask for themselves.
     addEventListener('pagehide',() => { tell('map-check'); });
@@ -28,8 +34,10 @@
           cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(2000),
         });
         done ||= status === 204;
+        noted ||= status === 401;
       } catch { /* no answer, so better tell */ }
-      tell(name);
+      // A note from the click, or a clear no, needs no second note.
+      tell(noted ? 'map-check' : name);
     }
     location.replace('/');
   })();

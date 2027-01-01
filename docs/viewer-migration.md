@@ -18,6 +18,7 @@ The [shared map](../viewer/README.md) is separate from the detailed report.  Th
 
 - List every public file with its digest and serve only those without a PIN.  Look for measurements, positions and counts of trees, camera data, contact details and server paths in each of them.
 - Ask for the report and all of its files, at their current and older addresses, without a PIN.  Include HEAD, byte ranges and conditional requests.  Only the entry page may come back.
+- If the [report opens on the map](../viewer/README.md#report-on-the-public-map), ask for its script, its data and each of its layers in the same way, also with a query, with encoded and climbing paths and with names that don’t exist.  None may come back without the PIN, and no answer may be kept by a cache.  Then lock in one window and check that no other window shows or gets any of it.
 - Open every entrance in mixed case, with and without a trailing slash, and check which land is in view.
 - Follow old saved links with their query and fragment through the PIN to the same view of the report.
 

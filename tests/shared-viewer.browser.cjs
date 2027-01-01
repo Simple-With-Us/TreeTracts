@@ -876,7 +876,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   for (const [path, title, first] of [['/','Show All',['Meadow','Creek','Hill']],['/cReEks','Creek',['Creek']],['/HILL/','Hill',['Meadow','Hill']]]) {
     await page.goto(origin + path);
     await selected(title, '', false);
-    assert.deepEqual((await page.locator('#bar button').allTextContents()).map(text => text.trim()), ['Show All','Map Key','Photo Only']);
+    assert.deepEqual((await page.locator('#bar button:visible').allTextContents()).map(text => text.trim()), ['Show All','Map Key','Photo Only']);
     assert.deepEqual(await visible(), first);
     const start = await bitmap(), steps = await page.evaluate(() => history.length);
     for (let i = 0; i < 12; i++) await page.locator('#minus').click();

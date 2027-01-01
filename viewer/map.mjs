@@ -15,9 +15,13 @@ const phone = window.matchMedia('(max-width: 780px) and (min-height: 501px)');
 let model, selection, paint, outlines, extent, bounds, place, view, hit, loaded, extras, slow;
 let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
-const { forwarding, legacyRoot: legacy, publicMap, reportPath } = document.documentElement.dataset;
+const { forwarding, legacyRoot: legacy, publicMap, reportPath, reportInline } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
 const isPublic = publicMap === '' || publicMap === 'true';
+// With this mark the report opens on the public map itself.  Without it the map only links to it.
+// A page from before this script has no place for it.
+const inline = isPublic && (reportInline === '' || reportInline === 'true') && Boolean($('#ask'));
+let access, report, reading, attempts = 0, unreached = false, held;
 const waiting = isPublic ? 'Loading map…' : 'Checking access…';
 const options = { cache: isPublic ? 'no-cache' : 'no-store', credentials: 'same-origin', redirect: 'error' };
 
@@ -31,7 +35,18 @@ async function read(name, signal) {
 
 function clearReport() {
   $('#report').hidden = true;
-  $('#report div').replaceChildren();
+  $('#report > div').replaceChildren();
+  if (!$('#ask')) return;
+  clearForm();
+  // Without the access script the button opens another page.
+  if (access !== null) $('#reports').setAttribute('aria-expanded','false');
+}
+// Digits that were typed into it go as well.
+function clearForm() {
+  $('#ask').hidden = true;
+  $('#ask').reset();
+  $('#answer').textContent = '';
+  $('#report').classList.remove('asking');
 }
 
 // Move the focus into a panel, so that it is read out, and back when it closes.
@@ -51,6 +66,8 @@ function dismiss() {
   $('#detail').hidden = $('#key').hidden = true;
   $('#info').setAttribute('aria-expanded', 'false');
   $('#detail div').replaceChildren();
+  $('#detail').classList.remove('trees');
+  $('#detail > div').style.visibility = '';
 }
 
 // The list of layers stays open while the map is used.  On a phone it gives way to
@@ -93,6 +110,11 @@ const list = layerList($('#layers'),picked => {
   load(Boolean(picked));
   schedule();
 });
+// The rows of the report carry a name of their own, so none can be taken for a layer of the map.
+const rowOf = id => 'tree-' + id;
+function trees(state = layers()) {
+  return Object.fromEntries((report?.layers ?? []).map(({ id }) => [id,state[rowOf(id)] ?? 0]));
+}
 function layers() { return list.state(); }
 function redraw() {
   // This takes the place of a frame that still waits.
@@ -187,7 +209,8 @@ function show() {
   // screen reader get both, because neither can show where the map is.
   const name = place?.title ?? '', full = name || model.properties[target]?.title;
   canvas.setAttribute('aria-label',(full ?? 'Property') + ' map.' + hint);
-  $('#open').hidden = target !== model.reportOwner;
+  $('#open').hidden = inline || target !== model.reportOwner;
+  offer();
   $('#selection').textContent = name;
   $('#selection').hidden = !name;
   document.title = (full ?? 'Property Map') + ' · TreeTracts';
@@ -221,8 +244,12 @@ function captions() {
   if (active.water) values.push(model.waterLabel);
   if (active.parcels && model.parcels) values.push(model.parcels.caption);
   if (active.names && model.parcels?.owners) values.push(model.parcels.owners.caption);
+  const dots = report && access.state === 'open' && Object.values(trees(active)).some(Boolean);
+  if (dots) values.push(report.caption);
   // The map itself shows only the line of the photo.  The key and a printout have all of them.
   $('#caption').textContent = values.join(' · ');
+  // On paper the panel with the notes is missing.
+  if ($('#paper')) $('#paper').textContent = dots ? report.paper(trees(active)) : '';
   $('#parcel-note').hidden = !(active.parcels && model.parcels);
   $('#name-note').hidden = !(active.names && model.parcels?.owners);
   $('#ground-note').hidden = !active.relief;
@@ -232,14 +259,14 @@ function captions() {
 // their line waits a moment.
 function detail() {
   if (printing || !model) return;
-  const pictures = paint.status(layers()), { waiting = 0, failed = false } = paint.detail ?? {};
+  const dots = access?.state === 'open' && report?.status(), pictures = paint.status(layers()) || dots, { waiting = 0, failed = false } = paint.detail ?? {};
   if (!waiting) { clearTimeout(slow); slow = undefined; }
   else if (slow === undefined) slow = setTimeout(() => { slow = true; detail(); },1500);
-  const words = pictures === 'missing' ? 'A picture is missing, reload to try again' : pictures ? 'Loading pictures…' :
+  const words = unreached ? 'Report hidden until access can be checked' : pictures === 'missing' ? (dots === 'missing' ? 'A tree layer' : 'A picture') + ' is missing, reload to try again' : pictures ? 'Loading pictures…' :
     failed ? 'Some photo detail is missing, reload to try again' : waiting && slow === true ? 'Loading a sharper photo…' : model.aerialLabel;
   if ($('#photo-line').textContent !== words) $('#photo-line').textContent = words;
   // Only a lack is read out, and only once.
-  const lack = pictures === 'missing' || (!pictures && failed) ? words : '';
+  const lack = unreached || pictures === 'missing' || (!pictures && failed) ? words : '';
   if ($('#lack').textContent !== lack) $('#lack').textContent = lack;
 }
 
@@ -257,7 +284,7 @@ async function prepare() {
   const state = mapSelection(shapes,data.reportOwner,{
     load: signal => read('report',signal),
     display(result) {
-      $('#report div').textContent = result.text;
+      $('#report > div').textContent = result.text;
       reveal($('#report'),$('#open'));
     },
     clear: clearReport,
@@ -296,6 +323,7 @@ async function prepare() {
 // Only the pictures of the layers that are on.  The map is in use meanwhile.
 function load(again = true) {
   paint.load(layers(),again);
+  report?.load(trees(),again);
   captions();
 }
 
@@ -337,6 +365,236 @@ async function enter() {
   }
 }
 
+// The report on the public map.  It belongs to one property, so it is offered where that
+// one is in the link, and never on the link of another.
+function offered() {
+  return inline && access !== undefined && Boolean(model) && (selection.target === null || selection.target === model.reportOwner);
+}
+function offer() {
+  if (!$('#reports')) return;
+  $('#reports').hidden = !offered();
+  $('#more').hidden = !offered() || Boolean(report);
+  // Only where the report was open before, so a stranger's visit asks nothing.
+  if (offered() && access?.state === 'locked' && access.before) access.open();
+}
+function unlocked(state) {
+  $('#reports').classList.toggle('open',state !== 'locked');
+  $('#reports').setAttribute('aria-label',state === 'locked' ? 'Report, locked' : 'Report');
+  $('#lock').hidden = state === 'locked';
+}
+// What the access allows is on the screen before this returns.
+function follow(state, waiting = false) {
+  unreached = waiting;
+  unlocked(state);
+  main.classList.toggle('covered',state === 'covered');
+  const active = document.activeElement, last = active === document.body ? held : active;
+  // A covered part loses the focus and gets it back.
+  if (state === 'locked') held = undefined;
+  else if (state === 'covered' && active?.closest('#report > div,#detail.trees,.more')) held = active;
+  if (state === 'locked') {
+    if (paint) paint.more = undefined;
+    reading?.abort();
+    report?.close();
+    reading = report = undefined;
+    if (!$('#report').hidden || $('#detail').classList.contains('trees')) dismiss();
+  }
+  // On a phone an empty card would hide the line that says why it is empty.
+  if (waiting && narrow() && $('#detail').classList.contains('trees')) dismiss();
+  cover();
+  try {
+    // Not even a printout keeps what the screen may not show.
+    if (state !== 'open') restoreScreen();
+    redraw();
+  } catch (error) {
+    // Better an empty canvas than an old picture with the report on it.
+    if (state !== 'open') canvas.width += 0;
+    throw error;
+  } finally {
+    if (state === 'locked') {
+      if (last?.closest('.more')) $('#layers').focus({ preventScroll: true });
+      list.remove();
+      offer();
+    }
+    if (model) captions();
+    schedule();
+  }
+  if (state !== 'open') return;
+  if (!report && !reading) fetchReport();
+  // The part may have been replaced meanwhile.
+  if (held && document.activeElement === document.body) (held.isConnected ? held : $('#report')).focus({ preventScroll: true });
+  held = undefined;
+}
+// Done here and not in the styles, so that it holds whatever else has loaded.
+function cover() {
+  const away = access?.state === 'covered';
+  for (const part of [$('#report > div'),$('.more'),$('#detail.trees > div')]) if (part) part.style.visibility = away ? 'hidden' : '';
+  $('#wait').hidden = !(away && unreached);
+}
+// A request that never ends would leave the panel waiting for good.
+async function timed(stop, work) {
+  const own = new AbortController(), end = () => own.abort();
+  const late = new Promise((_, reject) => own.signal.addEventListener('abort',() => reject(new Error('Report unavailable'))));
+  const timer = setTimeout(end,60000);
+  stop.addEventListener('abort',end);
+  if (stop.aborted) end();
+  try {
+    return await Promise.race([work(own.signal),late]);
+  } finally {
+    clearTimeout(timer);
+    stop.removeEventListener('abort',end);
+  }
+}
+async function fetchReport() {
+  const stop = reading = new AbortController();
+  tell('Opening the report…');
+  const get = name => timed(stop.signal,async signal => {
+    const response = await fetch('/map/' + name,{ cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal });
+    // The access ended without a word.  What is on the screen goes until that is clear.
+    if (response.status === 401 || response.status === 403) access.check(Boolean(report));
+    if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error('Report unavailable');
+    return response.json();
+  });
+  try {
+    // A browser may keep a failed module, so another try gets another address.
+    const { openReport } = await timed(stop.signal,() => import('/map/report.mjs' + (attempts++ ? '?' + attempts : '')));
+    const made = await openReport(get,schedule);
+    if (stop.signal.aborted) return made.close();
+    report = made;
+    list.add('Trees',report.layers.map(layer => ({ ...layer, id: rowOf(layer.id) })));
+    $('#more').hidden = true;
+    cover();
+    paint.more = (...step) => { if (access.state === 'open') report?.draw(...step); };
+    report.load(trees());
+    captions();
+    schedule();
+    if (!$('#report').hidden) figures();
+  } catch {
+    if (stop.signal.aborted) return;
+    access.check(false);
+    tell('The report is unavailable.\u00a0 Try again shortly.','Try Again',() => { fetchReport(); });
+  } finally {
+    if (reading === stop && !report) reading = undefined;
+  }
+}
+// A line in the panel of the report in place of the report, if the panel is open.
+function tell(words, label, act) {
+  if ($('#report').hidden) return;
+  const inside = $('#report').contains(document.activeElement), line = document.createElement('p');
+  clearForm();
+  line.setAttribute('role','status');
+  line.textContent = words;
+  $('#report > div').replaceChildren(line);
+  if (label) {
+    const button = document.createElement('button');
+    button.className = 'plain';
+    button.textContent = label;
+    button.onclick = act;
+    $('#report > div').append(button);
+  }
+  if (inside) readOut(line);
+}
+// What had the focus is gone.  What took its place gets it and is read out.
+function readOut(part) {
+  part.tabIndex = -1;
+  part.focus({ preventScroll: true });
+}
+function figures() {
+  const inside = $('#report').contains(document.activeElement);
+  clearForm();
+  report.panel($('#report > div'),tract()?.ring,{
+    layers() {
+      dismiss();
+      if ($('#layers').hidden) $('#stack').onclick();
+      $('.more').scrollIntoView({ block: 'start' });
+      $('.more [role=switch]')?.focus({ preventScroll: true });
+    },
+    lock,
+  });
+  if (inside) readOut($('#report > div h2'));
+}
+function askPin() {
+  $('#report > div').replaceChildren();
+  $('#ask').hidden = false;
+  $('#report').classList.add('asking');
+  $('#pin').focus({ preventScroll: true });
+}
+function openPanel(from) {
+  dismiss();
+  reveal($('#report'),from);
+  $('#reports').setAttribute('aria-expanded','true');
+}
+async function showReport(from) {
+  openPanel(from);
+  // Asking again at once is quicker than the next try.
+  if (access.state === 'covered') access.check(true);
+  if (report) return figures();
+  if (access.state !== 'locked') return reading ? tell('Opening the report…') : fetchReport();
+  // The form is there at once.  A browser that still has access doesn't need it.
+  askPin();
+  await access.open();
+}
+let locks = 0;
+async function lock() {
+  const mine = ++locks, done = access.lock();
+  dismiss();
+  $('#reports').focus({ preventScroll: true });
+  // Only the newest lock has a say.
+  if (await done || mine !== locks || access.state !== 'locked') return;
+  const words = 'The report is closed here, but the host didn\u2019t confirm the lock.\u00a0 This browser may still have access.';
+  // Somebody may be typing the PIN by now.
+  if (!$('#ask').hidden) {
+    $('#answer').textContent = words;
+    return;
+  }
+  openPanel($('#reports'));
+  tell(words,'Lock Again',lock);
+}
+function connect({ reportAccess }) {
+  access = reportAccess(follow);
+  unlocked('locked');
+  $('#reports').onclick = () => { if ($('#report').hidden) showReport($('#reports')); else dismiss(); };
+  $('#more').onclick = () => { if (narrow()) closeLayers(); showReport($('#stack')); };
+  $('#later').onclick = dismiss;
+  // The fourth digit is enough.
+  $('#pin').oninput = () => { $('#answer').textContent = ''; if (!$('#ask').hidden && /^[0-9]{4}$/.test($('#pin').value)) $('#ask').requestSubmit(); };
+  $('#ask').onsubmit = async event => {
+    event.preventDefault();
+    if ($('#ask').hidden || $('#unlock').disabled || !/^[0-9]{4}$/.test($('#pin').value)) return;
+    const pin = $('#pin').value;
+    $('#pin').value = '';
+    $('#unlock').disabled = true;
+    $('#unlock').textContent = 'Checking…';
+    const result = await access.unlock(pin);
+    $('#unlock').disabled = false;
+    $('#unlock').textContent = 'Unlock';
+    if (result === 'open' || $('#ask').hidden) {
+      $('#pin').value = '';
+      return;
+    }
+    // Somebody has seen the slip and typed another one meanwhile.
+    if (result === 'wrong' && /^[0-9]{4}$/.test($('#pin').value)) {
+      $('#ask').requestSubmit();
+      return;
+    }
+    $('#answer').textContent = {
+      wrong: 'That PIN didn\u2019t match.\u00a0 Try again.',
+      wait: 'Too many tries.\u00a0 Wait a moment and try again.',
+      stale: 'The report was closed in the meantime.\u00a0 Enter the PIN again.',
+      refused: 'This browser didn\u2019t keep the access.\u00a0 Allow cookies for this site and try again.',
+      unknown: 'Check your connection and try again.',
+    }[result] ?? 'The report is unavailable.\u00a0 Try again shortly.';
+    // Nobody is called back from another part of the map.
+    if (document.activeElement === document.body || $('#report').contains(document.activeElement)) $('#pin').focus({ preventScroll: true });
+  };
+}
+// The map doesn't wait for this.  Without it the button leads to the full report.
+if (inline) import('/map/access.mjs').then(connect).catch(() => {
+  access = null;
+  for (const name of ['aria-expanded','aria-controls']) $('#reports').removeAttribute(name);
+  $('#lock').hidden = false;
+  $('#reports').onclick = $('#more').onclick = () => { location.assign(reportPath); };
+}).then(() => { if (!main.hidden) offer(); });
+
 $('#open').onclick = async () => {
   dismiss();
   if (isPublic) {
@@ -354,6 +612,8 @@ $('#open').onclick = async () => {
 };
 $('#info').onclick = () => {
   const open = $('#key').hidden;
+  // After a lock that the host hasn't confirmed somebody may want to try again.
+  if (open && access) $('#lock').hidden = access.state === 'locked' && !(access.doubtful && offered());
   dismiss();
   if (open) reveal($('#key'),$('#info'));
   $('#info').setAttribute('aria-expanded',String(open));
@@ -448,7 +708,8 @@ function inspect(point) {
   // The last move may still wait for its frame.
   if (frame) redraw();
   if (!hit) return;
-  const notes = hit(point);
+  const found = access?.state === 'open' && report ? report.hit(point) : [];
+  const notes = [...found,...hit(point)];
   // On a protected map an empty spot must not close or stop a report.  None is
   // open or loading beside the map key.
   if (!notes.length && !isPublic && $('#key').hidden) {
@@ -461,6 +722,8 @@ function inspect(point) {
     p.textContent = note;
     $('#detail div').append(p);
   }
+  // A lock closes what tells of a tree.
+  $('#detail').classList.toggle('trees',found.length > 0);
   if (notes.length) reveal($('#detail'),canvas);
 }
 new ResizeObserver(resize).observe(canvas);
@@ -486,19 +749,30 @@ window.matchMedia('print').addEventListener('change', event => {
   if (!event.matches) restoreScreen();
 });
 window.addEventListener('popstate',enter);
+if (inline) {
+  $('#lock a').addEventListener('click',event => {
+    if (!access || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    lock();
+  });
+} else if (isPublic) $('#lock').hidden = false;
 if (isPublic) {
-  $('#lock').hidden = false;
   // Tell open report tabs what guard.js listens for.  They cover themselves at
   // once, before the host has answered.  When it has, locked.html tells them again.
   const name = 'map-locked';
   let channel;
   try { channel = new BroadcastChannel(name); } catch { /* unsupported */ }
   const tell = () => {
-    try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
-    channel?.postMessage(name);
+    const note = 'map-lock-' + Date.now() + '-' + Math.random();
+    let words = name;
+    try { localStorage.setItem(note,'1'); words += ' ' + note; } catch { /* blocked */ }
+    try { localStorage.setItem(name,words + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    channel?.postMessage(words);
   };
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
-    if (event.button !== 2) tell();
+    // The lock above has told them already.
+    if (event.button === 2 || event.defaultPrevented) return;
+    if (access) access.aside(); else tell();
   });
   // The browser kept the map, maybe with a picture missing.
   window.addEventListener('pageshow',event => { if (event.persisted && !main.hidden) load(); });
