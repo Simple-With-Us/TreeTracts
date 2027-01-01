@@ -29,6 +29,8 @@ test('a report with a gap is refused as a whole', () => {
     r => { r.layers[0].shape = 'star'; }, r => { r.layers[0].fade = 101; }, r => { r.layers[0].on = 'yes'; }, r => { delete r.layers[0].note; },
     r => { r.links[0].href = 'https://elsewhere.invalid/'; }, r => { r.links[0].href = '//elsewhere.invalid/'; },
     r => { r.links[0].href = '/\\elsewhere.invalid/'; }, r => { r.links[0].href = 'javascript:alert(1)'; },
+    // Something the page doesn't know.
+    r => { r.more = 1; }, r => { r.places[0].more = 1; }, r => { r.places[0].figures[0].more = 1; }, r => { r.layers[0].more = 1; }, r => { r.links[0].more = 1; },
   ];
   for (const change of broken) {
     const r = report();
@@ -41,12 +43,14 @@ test('a report with a gap is refused as a whole', () => {
 test('marks are positions with an optional figure, or outlines with a note', () => {
   assert.deepEqual(parseMarks({ points: [1,2,3,4], values: [50,null], about: 'height', unit: 'ft' },'dot'),
     { points: [1,2,3,4], values: [50,null], about: 'height', unit: 'ft' });
-  for (const body of [{},{ points: [1] },{ points: [1,'2'] },{ points: [1,2], values: [1,2], about: 'a', unit: 'b' },{ points: [1,2], values: [3] }]) {
+  for (const body of [{},{ points: [1] },{ points: [1,'2'] },{ points: [1,2], values: [1,2], about: 'a', unit: 'b' },{ points: [1,2], values: [3] },
+    { points: [1,2], more: 1 },{ points: [1,2], about: 5 },{ points: [1,2], unit: ' ' }]) {
     assert.throws(() => parseMarks(body,'dot'),TypeError);
   }
   const areas = [{ note: 'Group 1', ring: [[0,0],[5,0],[5,5]] }];
   assert.equal(parseMarks({ areas },'area'),areas);
   for (const ring of [[[0,0],[5,0]],[[0,0],[5,0],[5]],undefined]) assert.throws(() => parseMarks({ areas: [{ note: 'a', ring }] },'area'),TypeError);
+  for (const body of [{ areas, more: 1 },{ areas: [{ ...areas[0], more: 1 }] }]) assert.throws(() => parseMarks(body,'area'),TypeError);
 });
 
 test('a view looks at the dots near it and misses none', () => {

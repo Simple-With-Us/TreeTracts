@@ -11,6 +11,8 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const maybe = value => value === undefined || text(value);
 const list = (value, valid) => Array.isArray(value) && value.every(valid);
+// Nothing but the named keys.  A file with more in it isn't the one the host promised.
+const only = (value, ...keys) => record(value) && Object.keys(value).every(key => keys.includes(key));
 const id = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const percent = value => value === undefined || (Number.isInteger(value) && value >= 0 && value <= 100);
 // A browser reads some paths, such as /\host, as another site.
@@ -19,37 +21,33 @@ function local(path) {
 }
 
 export function parseReport(body) {
-  requireShape(record(body) && text(body.note) && text(body.caption));
+  requireShape(only(body,'note','caption','places','layers','links') && text(body.note) && text(body.caption));
   const { note, caption, places, layers = [], links = [] } = body;
-  requireShape(list(places, p => record(p) && text(p.id) && id.test(p.id) && text(p.title) &&
+  requireShape(list(places, p => only(p,'id','title','ring','figures','rows','text') && text(p.id) && id.test(p.id) && text(p.title) &&
     (p.ring === undefined || (Number.isSafeInteger(p.ring) && p.ring >= 0)) &&
-    list(p.figures ?? [], f => record(f) && text(f.label) && text(f.value) && maybe(f.range) && maybe(f.note)) &&
+    list(p.figures ?? [], f => only(f,'label','value','range','note') && text(f.label) && text(f.value) && maybe(f.range) && maybe(f.note)) &&
     list(p.rows ?? [], r => Array.isArray(r) && r.length === 2 && r.every(text)) && list(p.text ?? [], text)));
   // The first one stands for everything, the others for one tract each.
   requireShape(places.length > 0 && places[0].ring === undefined && places.slice(1).every(p => p.ring !== undefined) &&
     new Set(places.map(p => p.id)).size === places.length && new Set(places.map(p => p.ring)).size === places.length);
-  requireShape(list(layers, l => record(l) && text(l.id) && id.test(l.id) && text(l.name) && maybe(l.one) && maybe(l.detail) && text(l.note) &&
+  requireShape(list(layers, l => only(l,'id','name','one','detail','note','color','shape','fade','on','below') && text(l.id) && id.test(l.id) && text(l.name) && maybe(l.one) && maybe(l.detail) && text(l.note) &&
     /^#[0-9a-f]{6}$/i.test(l.color) && ['dot','area'].includes(l.shape) && percent(l.fade) &&
     ['on','below'].every(key => l[key] === undefined || typeof l[key] === 'boolean')));
   requireShape(new Set(layers.map(l => l.id)).size === layers.length);
-  requireShape(list(links, l => record(l) && text(l.label) && local(l.href) && maybe(l.note)));
+  requireShape(list(links, l => only(l,'label','href','note') && text(l.label) && local(l.href) && maybe(l.note)));
   return { note, caption, places, layers, links };
 }
 
 // A dot is a position in metres, and it can have a figure of its own, such as a height.
 // Numbers follow each other without brackets, because there are many.
-// Nothing but the named keys:  a payload with more in it is not the payload the
-// host promised, however harmless the extra looks.
-const only = (value, keys) => Object.keys(value).every(k => keys.includes(k));
-
 export function parseMarks(body, shape) {
   requireShape(record(body));
   if (shape === 'area') {
-    requireShape(only(body,['areas']) && list(body.areas, a => record(a) && only(a,['note','ring']) && text(a.note) && list(a.ring, p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) && a.ring.length > 2));
+    requireShape(only(body,'areas') && list(body.areas, a => only(a,'note','ring') && text(a.note) && list(a.ring, p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) && a.ring.length > 2));
     return body.areas;
   }
   const { points, values, about, unit } = body;
-  requireShape(only(body,['points','values','about','unit']) && maybe(about) && maybe(unit));
+  requireShape(only(body,'points','values','about','unit') && maybe(about) && maybe(unit));
   requireShape(Array.isArray(points) && points.length % 2 === 0 && points.every(Number.isFinite));
   requireShape(values === undefined || (text(about) && text(unit) && values.length === points.length/2 && list(values, v => v === null || Number.isFinite(v))));
   return { points, values, about, unit };

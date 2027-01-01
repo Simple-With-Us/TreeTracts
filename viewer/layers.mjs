@@ -118,7 +118,8 @@ export function layerList(root, changed) {
   }
   for (const id of rows.keys()) connect(id);
   reset.onclick = () => {
-    for (const id of moved()) delete fades[id];
+    // Also those of layers that aren't in the list now.
+    for (const id of Object.keys(fades)) delete fades[id];
     size = 100;
     keep(); show(); changed();
     rows.values().next().value.box.focus({ preventScroll: true });

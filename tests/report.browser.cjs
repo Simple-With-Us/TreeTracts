@@ -1074,6 +1074,28 @@ test('a tree layer that doesn\u2019t come is named, and a switch asks for it aga
   assert.deepEqual(host.errors,[]);
 });
 
+test('reset puts back the sliders of a closed report too', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab();
+  const fades = () => page.evaluate(() => JSON.parse(localStorage.getItem('property-map-layers')).fades);
+  const reset = page.getByRole('button',{ name: 'Reset All Sliders' });
+  await page.evaluate(() => { localStorage.setItem('property-map-layers',JSON.stringify({ fades: { 'tree-dead': 40 } })); });
+  await page.reload();
+  await page.locator('#stack').click();
+  // Every slider in the list stands where it began.
+  assert.equal(await reset.isVisible(),false);
+  await page.evaluate(() => { localStorage.setItem('property-map-layers',JSON.stringify({ fades: { 'tree-dead': 40, water: 30 } })); });
+  await page.reload();
+  await page.locator('#stack').click();
+  await reset.click();
+  assert.deepEqual(await fades(),{});
+  await click(page,'Close map layers');
+  await unlock(page);
+  await click(page,'Choose Tree Layers');
+  assert.equal(await page.locator('.more .row',{ has: page.locator('#tree-dead') }).locator('[type=range]').inputValue(),'0');
+  assert.deepEqual(host.errors,[]);
+});
+
 test('without the access script the button leads to the full report', async t => {
   const { host, tab, base } = await start(t);
   host.wait['/map/access.mjs'] = () => 404;

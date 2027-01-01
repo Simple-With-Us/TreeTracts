@@ -50,7 +50,7 @@ A Report button with a lock then takes the place of Open Report.  It asks for t
 
 The PIN panel in `index.html` says how long the browser stays unlocked.  Keep that note in step with the cookie, as on the PIN page.  It is the one thing in the page a host may change.
 
-`report.json` has these parts.  The browser works nothing out and shows every figure, range and note as supplied.  Each of them is text that isn’t empty, also where it is a number, such as `"250"`.  The `id` of a place or layer has small letters and digits, with single hyphens between them.  One entry that breaks a rule makes the page refuse the whole report.
+`report.json` has these parts.  The browser works nothing out and shows every figure, range and note as supplied.  Each of them is text that isn’t empty, also where it is a number, such as `"250"`.  The `id` of a place or layer has small letters and digits, with single hyphens between them.  One entry that breaks a rule, or has a part that isn’t named here, makes the page refuse the whole report.
 
 - `note` says how the figures came about and stands below all of them.  `caption` joins the captions of a printout while a layer of the report is on.
 - `places` has one entry for everything and then one for each tract with its `ring`.  Each has an `id` and a `title`, and optionally `figures` with a `label`, a `value`, a `range` and a `note`, `rows` of a name and a value, and `text` with one entry for each paragraph.  The panel opens with the tract of the link.
