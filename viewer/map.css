@@ -17,10 +17,6 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #0b573b; outline-offset: 2px }
 #status, #stuck { padding: 2rem; text-align: center; color: white }
 #status .plain, #stuck .plain { margin: 14px auto 0; background: white }
-/* A script that the map needs didn't come, so nothing else can say it. */
-#stuck { display: none }
-.stuck #stuck { display: block }
-.stuck #status { display: none }
 /* A finger has no arrow keys. */
 @media (pointer: coarse) { .keys { display: none } }
 main { position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none }

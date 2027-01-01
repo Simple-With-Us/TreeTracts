@@ -1514,6 +1514,25 @@ test('a picture that hangs is given up after three minutes and asked for again',
   await photoLine(page,'Aerial example');
 });
 
+test('a picture that takes four minutes comes with the second try, which has twice the time', async t => {
+  const { page, signal, asked, until } = await outdoors(t), arrive = [];
+  await page.route('**/sky.webp',async route => {
+    signal.pictures++;
+    await new Promise(resolve => { arrive.push(resolve); });
+    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }).catch(() => {});
+  });
+  await page.goto('https://map.invalid/meadow');
+  await until('pictures',1);
+  await page.clock.runFor(181000);
+  await photoLine(page,'A picture is missing.\u00a0 Trying again…');
+  await page.clock.runFor(10500);
+  await until('pictures',2);
+  await page.clock.runFor(240000);
+  arrive.forEach(resolve => resolve());
+  await photoLine(page,'Aerial example');
+  asked('pictures',2);
+});
+
 test('an unknown address asks for no picture, now or later', async t => {
   const { page, asked } = await outdoors(t);
   await page.goto('https://map.invalid/nowhere');
@@ -1521,6 +1540,21 @@ test('an unknown address asks for no picture, now or later', async t => {
   await page.clock.runFor(120000);
   asked('maps',1);
   asked('pictures',0);
+});
+
+test('a page that lacks its style sheet says one thing at a time', async t => {
+  const files = { 'map.css': null }, { page, signal, until } = await outdoors(t,files), failed = page.getByText(/The map didn’t load/);
+  let release;
+  signal.slow = new Promise(resolve => { release = resolve; });
+  await page.goto('https://map.invalid/meadow');
+  await until('maps',1);
+  assert.equal(await page.locator('#status').isVisible(),true);
+  assert.equal(await failed.isVisible(),false);
+  release();
+  files['tools.mjs'] = null;
+  await page.goto('https://map.invalid/meadow');
+  await failed.waitFor();
+  assert.equal(await page.locator('#status').isVisible(),false);
 });
 
 test('a page that lacks one of its scripts says so and can be loaded again', async t => {
