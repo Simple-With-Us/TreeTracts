@@ -947,7 +947,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   for (const [path, title, first] of [['/','Show All',['Meadow','Creek','Hill']],['/cReEks','Creek',['Creek']],['/HILL/','Hill',['Meadow','Hill']]]) {
     await page.goto(origin + path);
     await selected(title, '', false);
-    assert.deepEqual((await page.locator('#bar button:visible').allTextContents()).map(text => text.trim()), ['Show All','Map Key','Photo Only']);
+    assert.deepEqual((await page.locator('#bar button:visible').allTextContents()).map(text => text.trim()), ['All','Key','Layers']);
     assert.deepEqual(await visible(), first);
     const start = await bitmap(), steps = await page.evaluate(() => history.length);
     for (let i = 0; i < 12; i++) await page.locator('#minus').click();
@@ -1245,12 +1245,33 @@ test('a slider fades its layer over the photo, only repaints, and stays in the b
   await page.getByRole('button', { name: 'Reset All Sliders' }).click();
   assert(near(await line(),[255,255,255,255]), String(await line()));
   assert.equal(await page.getByRole('button', { name: 'Reset All Sliders' }).isVisible(), false);
-  // Photo Only hides everything else until somebody wants it back.
-  await page.getByRole('button', { name: 'Photo Only' }).click();
+  // One button hides everything else until somebody wants it back.  It is green while
+  // layers show, and its word stays the same.
+  const shown = page.getByRole('button', { name: 'Layers', exact: true });
+  const look = () => shown.evaluate(el => [el.getAttribute('aria-pressed'),getComputedStyle(el).backgroundColor,el.textContent]);
+  const green = ['true','rgb(23, 105, 78)','Layers'];
+  assert.deepEqual(await look(), green);
+  await shown.click();
   assert.deepEqual(await line(), [0,0,255,255]);
+  assert.equal((await look())[0], 'false');
+  assert.notEqual((await look())[1], green[1]);
+  assert.equal((await look())[2], green[2]);
   assert.equal(await page.locator('#caption').textContent(), 'Aerial example');
-  await page.getByRole('button', { name: 'Show Layers' }).click();
+  await shown.click();
   assert(near(await line(),[255,255,255,255]), String(await line()));
+  assert.deepEqual(await look(), green);
+  // With every switch off there is nothing to hide, and a press brings back what starts on.
+  await layerPanel(page);
+  const switches = page.locator('#layers .row:not([hidden]) [role=switch]');
+  const starts = await switches.evaluateAll(all => all.map(box => box.defaultChecked));
+  assert(starts.includes(true) && starts.includes(false));
+  for (const box of await switches.all()) await box.uncheck();
+  await line();
+  assert.equal((await look())[0], 'false');
+  await shown.click();
+  await line();
+  assert.deepEqual(await look(), green);
+  assert.deepEqual(await switches.evaluateAll(all => all.map(box => box.checked)), starts);
 });
 
 test('names of owners stay apart as painted, go with their switch and carry their source into print', async t => {
@@ -1722,7 +1743,7 @@ test('a photo that fades out at its edge fades the same on every level', async t
   const solid = async clicks => {
     await page.goto('https://map.invalid/meadow');
     await photoLine(page,'Aerial example');
-    await page.locator('#only').click();
+    await page.locator('#shown').click();
     for (let i = 0; i < clicks; i++) await page.locator('#plus').click();
     await page.waitForLoadState('networkidle');
     await photoLine(page,'Aerial example');
@@ -1749,7 +1770,7 @@ test('a photo that fades out at its edge fades the same on every level', async t
   tiles = [set]; gone = true;
   await page.goto('https://map.invalid/meadow');
   await page.locator('main').waitFor();
-  await page.locator('#only').click();
+  await page.locator('#shown').click();
   await page.waitForLoadState('networkidle');
   await photoLine(page,'A picture is missing');
   assert.equal(await page.evaluate(() => {

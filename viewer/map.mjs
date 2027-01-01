@@ -107,8 +107,6 @@ function conceal(words = waiting) {
 
 const list = layerList($('#layers'),picked => {
   if (!model) return;
-  $('#only').classList.toggle('hot',list.photoOnly);
-  $('#only span').textContent = list.photoOnly ? 'Show Layers' : 'Photo Only';
   // A slider only repaints, unless its layer shows for the first time.  Pictures that
   // didn't come are asked for again by a switch, never by a slider.
   load(Boolean(picked));
@@ -130,6 +128,7 @@ function redraw() {
   hit = paint(view, layers(), width, height, tract(), controls());
   extras?.draw(canvas.getContext('2d'),view);
   detail();
+  $('#shown').setAttribute('aria-pressed',String(list.shown));
   $('#north svg').style.transform = view.angle ? 'rotate(' + view.angle + 'rad)' : '';
   // Up to a quarter mile in feet, beyond it in miles.
   const [unit, meters] = 85/view.scale < 402 ? ['ft',.3048] : ['mi',1609.344];
@@ -691,7 +690,7 @@ $('#stack').onclick = () => {
   if (autoFit) resize();
 };
 $('.shut').onclick = closeLayers;
-$('#only').onclick = () => { list.photoOnly = !list.photoOnly; };
+$('#shown').onclick = () => { list.shown = !list.shown; };
 document.addEventListener('keydown',e => { if (e.key === 'Escape') { dismiss(); closeLayers(); } });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
 $('#all').onclick = showAll;

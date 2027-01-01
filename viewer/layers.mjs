@@ -105,7 +105,7 @@ export function layerList(root, changed) {
   }
   function connect(id) {
     const { row, box, slider, back } = rows.get(id);
-    // Turning anything on or off ends Photo Only, so a switch never lies.
+    // Turning anything on or off ends the bare photo, so a switch never lies.
     box.onchange = () => { photoOnly = false; show(); changed(true); };
     slider.oninput = () => { fades[id] = Number(slider.value); show(); changed(); };
     slider.onchange = keep;
@@ -172,5 +172,14 @@ export function layerList(root, changed) {
     },
     get photoOnly() { return photoOnly; },
     set photoOnly(value) { photoOnly = value; changed(true); },
+    // Whether any layer is on over the photo.  Where every switch was turned off one by
+    // one, those that start on come back.
+    get shown() { return !photoOnly && [...rows.values()].some(({ row, box }) => !row.hidden && box.checked); },
+    set shown(value) {
+      photoOnly = !value;
+      if (value && !this.shown) for (const { box } of rows.values()) box.checked = box.defaultChecked;
+      show();
+      changed(true);
+    },
   };
 }

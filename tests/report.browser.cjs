@@ -256,9 +256,9 @@ test('the PIN opens the report in place, and the lock takes away only the report
   await page.getByRole('switch',{ name: 'dead pine groups' }).check();
   await until(page,true);
   assert.match(await page.locator('#caption').textContent(),/Example trees/);
-  await click(page,'Photo Only');
+  await click(page,'Layers');
   await until(page,false);
-  await click(page,'Show Layers');
+  await click(page,'Layers');
   await until(page,true);
   await click(page,'Close map layers');
   // Each file came once.
