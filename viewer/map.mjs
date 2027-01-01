@@ -179,14 +179,14 @@ function fit() {
 }
 function show() {
   const target = selection.target;
-  // The page shows the name of a tract, never of a property.  A screen reader
-  // gets both, because it can't see where the map is.
-  const name = place?.title ?? '';
-  canvas.setAttribute('aria-label',(name || (model.properties[target]?.title ?? 'Property')) + ' map.' + hint);
+  // The page shows the name of a tract, never of a property.  The browser tab and a
+  // screen reader get both, because neither can show where the map is.
+  const name = place?.title ?? '', full = name || model.properties[target]?.title;
+  canvas.setAttribute('aria-label',(full ?? 'Property') + ' map.' + hint);
   $('#open').hidden = target !== model.reportOwner;
   $('#selection').textContent = name;
   $('#selection').hidden = !name;
-  document.title = (name || 'Property Map') + ' · TreeTracts';
+  document.title = (full ?? 'Property Map') + ' · TreeTracts';
   status.hidden = true;
   main.hidden = false;
   fit();
