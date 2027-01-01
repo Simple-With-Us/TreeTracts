@@ -260,6 +260,14 @@ test('the PIN opens the report in place, and the lock takes away only the report
   await until(page,false);
   await click(page,'Layers');
   await until(page,true);
+  // With every switch off a press also brings back what the report starts with.
+  for (const box of await page.locator('#layers .row:not([hidden]) [role=switch]').all()) await box.uncheck();
+  await until(page,false);
+  await click(page,'Layers');
+  await until(page,true);
+  assert.equal(await page.locator('#tree-dead').isChecked(),true);
+  assert.equal(await page.locator('#tree-live').isChecked(),false);
+  await page.locator('#water').uncheck();
   await click(page,'Close map layers');
   // Each file came once.
   assert.deepEqual(host.asked.filter(path => path.includes('/report/')).sort(),['GET /map/report/dead.json','GET /map/report/groups.json','GET /map/report/live.json']);

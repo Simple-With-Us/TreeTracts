@@ -140,7 +140,7 @@ export function layerList(root, changed) {
         row.innerHTML = '<label><input type="checkbox" role="switch"><i class="mark"></i><span></span></label>';
         const [box, mark, label] = row.querySelectorAll('input,i,span');
         box.id = id;
-        box.checked = Boolean(on);
+        box.defaultChecked = box.checked = Boolean(on);
         mark.classList.add(shape);
         mark.style.setProperty('--c',color);
         label.textContent = name + (detail ? ' ' : '');
@@ -172,12 +172,21 @@ export function layerList(root, changed) {
     },
     get photoOnly() { return photoOnly; },
     set photoOnly(value) { photoOnly = value; changed(true); },
-    // Whether any layer is on over the photo.  Where every switch was turned off one by
-    // one, those that start on come back.
-    get shown() { return !photoOnly && [...rows.values()].some(({ row, box }) => !row.hidden && box.checked); },
+    // Whether anything can be seen over the photo.  Where every layer was switched off or
+    // faded out one by one, those that start on come back.
+    get shown() {
+      const state = this.state();
+      return [...rows.keys()].some(id => state[id] > 0);
+    },
     set shown(value) {
       photoOnly = !value;
-      if (value && !this.shown) for (const { box } of rows.values()) box.checked = box.defaultChecked;
+      if (value && !this.shown) {
+        for (const [id, { box }] of rows) if (box.defaultChecked) {
+          box.checked = true;
+          if (faded(id) === 100) delete fades[id];
+        }
+        keep();
+      }
       show();
       changed(true);
     },

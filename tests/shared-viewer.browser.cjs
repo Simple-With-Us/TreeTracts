@@ -1284,6 +1284,15 @@ test('a slider fades its layer over the photo, only repaints, and stays in the b
   await line();
   assert.deepEqual(await look(), green);
   assert.deepEqual(await switches.evaluateAll(all => all.map(box => box.checked)), starts);
+  // A layer that is on but faded out can't be seen, so it doesn't count either.
+  const on = await switches.evaluateAll(all => all.filter(box => box.checked).map(box => box.id));
+  for (const id of on) await slide(page,id,100);
+  await line();
+  assert.equal((await look())[0], 'false');
+  await shown.click();
+  await line();
+  assert.deepEqual(await look(), green);
+  for (const id of on) assert.equal(await page.locator('#' + id).isChecked(), true);
 });
 
 test('names of owners stay apart as painted, go with their switch and carry their source into print', async t => {
