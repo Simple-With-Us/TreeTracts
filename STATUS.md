@@ -6,6 +6,8 @@ The source of the full report moved here from [Personal-Site](https://github.com
 
 The public map can open the protected report in place, behind a Report button with a lock.  A host switches this on with one mark and serves three more protected addresses, so the live map doesn’t change until then.  The [viewer guide](viewer/README.md#report-on-the-public-map) has the addresses, the data format and the rules for access.  Next, a host tries it with its real access gate before a release.  Older photo dates, the comparison and the survival maps are still only in the full report.
 
+A wrong address can show a friendly page with a link to the map.  A host answers with [missing.html](viewer/missing.html) for that, so the live site doesn’t change until then.
+
 ## December 31, 2026
 
 `viewer/` holds the source of the shared map.  It runs as a public map that links to a protected report, with an address for each property and tract and an optional layer of property lines.  The link alone decides what it shows first, and only the browser tab names its property.  The map fills the page, every layer can be faded over the photo, owners’ names can stand in their parcels, and sharper photo pieces load on a closer look.  Merging here changes no live page until a host publishes it.  `viewer/guard.js` hides open report pages after a lock.  The [viewer guide](viewer/README.md) explains both.
