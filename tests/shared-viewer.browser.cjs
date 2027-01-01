@@ -1812,9 +1812,10 @@ test('the PIN page keeps the address, sends the PIN only in its header and expla
 test('a wrong address shows a page that stands alone and leads to the map', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const missing = readFileSync(join(__dirname,'..','viewer','missing.html'));
+  const missing = readFileSync(join(__dirname,'..','viewer','missing.html'),'utf8');
+  assert.doesNotMatch(missing,/<script|\son\w+=/i);
   for (const viewport of [{ width: 320, height: 568 },{ width: 844, height: 390 },{ width: 1280, height: 800 }]) {
-    const page = await browser.newPage({ viewport, javaScriptEnabled: false, serviceWorkers: 'block' });
+    const page = await browser.newPage({ viewport, serviceWorkers: 'block' });
     page.setDefaultTimeout(5000);
     const asked = [];
     await page.route('**/*', route => {

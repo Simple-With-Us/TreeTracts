@@ -84,7 +84,7 @@ The photo is always the ground, and terrain lies on it.  Where no picture cover
 
 ## Page For A Wrong Address
 
-`missing.html` is what a host answers with status 404 when somebody opens a page it doesn’t have.  It needs no script and no other file, so it works at any depth and for any host.  Its one link leads to the root.  Give it only to page addresses.  Modules, pictures, map pieces, data files and everything under `/map/` and `/_tt/` keep a short plain 404, because the page reads only their status.
+`missing.html` is what a host answers with status 404 when somebody opens a page it doesn’t have.  It needs no script and no other file, so it works at any depth and for any host.  Its one link leads to the root.  Give it only to page addresses.  A missing module, picture, map piece or data file and any unknown address under `/map/` and `/_tt/` keep a short plain 404, because the page reads only the status.  `/map/access`, `/_tt/unlock` and `/_tt/logout` keep the answers described above.
 
 ## Protected Map
 
