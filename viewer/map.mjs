@@ -136,7 +136,7 @@ function fitted(area) {
 function kept(next, size) {
   return model.covered ? keepOn(next,size,model.covered) : keepNear(next,size,bounds);
 }
-// 48 screen pixels a metre, so a photo of 2.5 cm shows all it has on every screen.
+// 48 screen pixels a metre give each pixel of a 2.5 cm photo one of its own on every screen.
 function closest() {
   return 48 / Math.min(2,window.devicePixelRatio || 1);
 }
