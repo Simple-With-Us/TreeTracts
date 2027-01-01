@@ -49,15 +49,17 @@ canvas:focus-visible + #aim { display: block }
 #tools button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; box-shadow: 0 1px 5px #0005; font-size: 22px; line-height: 1 }
 #tools button:hover { background: var(--soft) }
 #tools button:is([aria-pressed=true],[aria-expanded=true]) { background: var(--green); color: white }
-#north svg { width: 32px; height: 32px; stroke: none }
+/* Green keeps north up.  White lets the map turn. */
+#north svg { width: 34px; height: 34px; stroke-width: 1.7 }
+#north :is(.up,.down) { stroke: none }
 .up { fill: #c22f1e }
 .down { fill: #8b948d }
+#north[aria-pressed=true] .up { fill: white }
+#north[aria-pressed=true] .down { fill: #8fc2ac }
 
 /* Bottom */
 #foot { position: absolute; left: var(--left); bottom: var(--bottom); max-width: calc(100% - var(--left) - var(--right)); padding: 5px 10px 6px; border-radius: 8px; background: #1b1f1ae6; color: white; font-size: 12.5px; line-height: 1.3; pointer-events: none }
-#foot > div { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px }
 #scale { display: block; padding-bottom: 3px; border-bottom: 4px solid white; white-space: nowrap }
-#compass > span { display: inline-block }
 #foot p { margin-top: 5px }
 #foot p:not(:has(> :not(:empty))) { display: none }
 #selection:not([hidden])::after { content: " · " }
@@ -169,8 +171,6 @@ small { font-size: 12.5px; color: #4b544e }
   #tools .group button { border-radius: 0; box-shadow: none }
   #pick { order: -1 }
   #pick button:not([hidden]) ~ button { box-shadow: inset 0 1px 0 #0003 }
-  #zoom { grid-template-columns: 44px 44px }
-  #tools #zoom button + button { box-shadow: inset 1px 0 0 #0003 }
   #foot { font-size: 12px }
   main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
   #open { padding: 0 15px 0 12px; font-size: 14px }
@@ -187,6 +187,14 @@ small { font-size: 12.5px; color: #4b544e }
   main:has(#layers:not([hidden])) #foot { bottom: calc(min(48%,430px) + 10px); max-width: calc(100% - var(--left) - var(--right)) }
   main:has(aside:not([hidden])) :is(#foot,#open,#zoom) { visibility: hidden }
 }
+/* On every phone the zoom buttons stand at the bottom right, no wider than the others. */
+@media (max-width: 780px), (max-height: 500px) {
+  #zoom { position: fixed; right: var(--right); bottom: var(--bottom); display: grid; border-radius: 10px; background: white; box-shadow: 0 1px 5px #0005; overflow: hidden }
+  #tools #zoom button { border-radius: 0; box-shadow: none }
+  #tools #zoom button + button { box-shadow: inset 0 1px 0 #0003 }
+  main:has(#open:not([hidden])) #zoom { bottom: calc(var(--bottom) + 58px) }
+  #foot { max-width: calc(100% - var(--left) - var(--right) - 54px) }
+}
 /* While a slider moves, only its own row covers the map. */
 @media (max-width: 780px), (max-height: 500px) {
   #layers.sliding { background: none; box-shadow: none }
@@ -198,8 +206,7 @@ small { font-size: 12.5px; color: #4b544e }
   :root { --in: 10px }
   #bar { width: 270px }
   #bar:has(#reports:not([hidden])) { width: 318px }
-  #tools { grid-template-columns: repeat(6,44px); justify-content: end; gap: 5px }
-  #north { grid-column: 6 }
+  #tools { grid-auto-flow: column; grid-auto-columns: 44px; justify-content: end; gap: 5px }
   #message { left: var(--left); right: auto; top: calc(var(--top) + 56px); margin: 0; max-width: 46% }
   aside { top: calc(var(--top) + 54px); max-height: calc(100% - var(--top) - var(--bottom) - 54px); width: min(340px,48%) }
   /* The number keys leave only the top, so the field and the answer are all there. */
@@ -223,14 +230,13 @@ small { font-size: 12.5px; color: #4b544e }
 @media (max-height: 500px) and (max-width: 680px) {
   #bar { max-width: calc(100% - var(--left) - var(--right) - 150px) }
   #report.asking { width: min(420px,100% - var(--left) - var(--right) - 150px) }
-  #tools { grid-template-columns: repeat(3,44px) }
-  #north { grid-column: 3 }
+  #tools { grid-auto-flow: row; grid-template-columns: repeat(3,44px) }
+  #north { grid-column: -2 }
 }
 @media (max-height: 500px) and (max-width: 460px) {
   #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 56px) }
   #report.asking { width: min(420px,100% - var(--left) - var(--right) - 56px) }
   #tools { grid-template-columns: 44px }
-  #north { grid-column: 1 }
 }
 @media (max-height: 430px) and (max-width: 460px) {
   #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 103px) }

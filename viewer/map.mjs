@@ -130,9 +130,7 @@ function redraw() {
   hit = paint(view, layers(), width, height, tract(), controls());
   extras?.draw(canvas.getContext('2d'),view);
   detail();
-  const turned = Math.abs(Math.sin(view.angle/2)) > .001;
-  $('#north').hidden = !turned;
-  $('#north svg').style.transform = $('#compass span').style.transform = turned ? 'rotate(' + view.angle + 'rad)' : '';
+  $('#north svg').style.transform = view.angle ? 'rotate(' + view.angle + 'rad)' : '';
   // Up to a quarter mile in feet, beyond it in miles.
   const [unit, meters] = 85/view.scale < 402 ? ['ft',.3048] : ['mi',1609.344];
   const most = 85 / (view.scale*meters), base = 10 ** Math.floor(Math.log10(most));
@@ -198,7 +196,7 @@ function room({ width, height }) {
   const right = Math.max(1,edge('#tools','left',width));
   if (!phone.matches) return { width: right, height };
   const top = edge('#bar','bottom',0), bottom = Math.min(edge('#foot','top',height),$('#layers').hidden ? height : edge('#layers','top',height));
-  // The tools leave the lower part of a phone free, so a wide view may pass under them.
+  // The tools leave the middle of a phone free, so a wide view may pass under them.
   return bottom - top > 80 ? { top, width: right + (width-right)/2, height: bottom-top, padding: 14 } : { width: right, height };
 }
 // The view that the link opened, also after Show All.
@@ -698,9 +696,17 @@ document.addEventListener('keydown',e => { if (e.key === 'Escape') { dismiss(); 
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
 $('#all').onclick = showAll;
 $('#fit').onclick = home;
-$('#north').onclick = () => {
-  if (view && view.angle) move(center(),center(),1,-view.angle);
-};
+// While the compass is on, nothing turns the map.  Switched on again it brings north back up.
+let locked, spin;
+function lockNorth(on) {
+  locked = on;
+  spin = undefined;
+  $('#north').setAttribute('aria-pressed',String(on));
+  $('#north').title = on ? 'North stays up.\u00a0 Press to let the map turn.' : 'Twist with two fingers, or drag with the right mouse button, to turn the map.';
+  if (on && view?.angle) move(center(),center(),1,-view.angle);
+}
+lockNorth(true);
+$('#north').onclick = () => lockNorth(!locked);
 function center() { return [canvas.clientWidth/2, canvas.clientHeight/2]; }
 function move(from, to, factor = 1, turn = 0) {
   if (!view || printing) return;
@@ -742,6 +748,12 @@ function gesture() {
   };
 }
 canvas.onpointerdown = e => {
+  // A mouse has no second finger.
+  if (e.button === 2 && !locked && view && !pointers.size) {
+    canvas.setPointerCapture(e.pointerId);
+    spin = e.offsetX;
+    return;
+  }
   if (e.button !== 0 || !view || pointers.size >= 2) return;
   canvas.setPointerCapture(e.pointerId);
   const point = [e.offsetX,e.offsetY];
@@ -749,17 +761,24 @@ canvas.onpointerdown = e => {
   tap = pointers.size === 1 ? point : undefined;
 };
 canvas.onpointermove = e => {
+  if (spin !== undefined) {
+    const turn = (e.offsetX-spin)*.006;
+    spin = e.offsetX;
+    return move(center(),center(),1,turn);
+  }
   if (!pointers.has(e.pointerId)) return;
   const before = gesture();
   pointers.set(e.pointerId,[e.offsetX,e.offsetY]);
   const after = gesture();
   if (tap && Math.hypot(tap[0]-e.offsetX,tap[1]-e.offsetY) > 5) tap = undefined;
-  move(before.point,after.point,after.length/before.length,after.angle-before.angle);
+  move(before.point,after.point,after.length/before.length,locked ? 0 : after.angle-before.angle);
 };
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
+  spin = undefined;
   if (pointers.delete(e.pointerId)) tap = undefined;
 };
-canvas.onpointerup = e => { pointers.delete(e.pointerId); };
+canvas.onpointerup = e => { spin = undefined; pointers.delete(e.pointerId); };
+canvas.oncontextmenu = e => { if (!locked) e.preventDefault(); };
 // After a tap a browser still sends the mouse events, and the click comes last.
 // A panel shown before them would lose the focus or take the click itself.
 canvas.onclick = () => {

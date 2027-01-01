@@ -1364,8 +1364,8 @@ test('on a phone the PIN sheet lies under the bar and every button fits', async 
         .filter(e => e.scrollWidth > e.clientWidth + 1 || box(e)[0] < 0 || box(e)[2] > innerWidth).map(e => e.id || e.textContent);
       const parts = ['#bar','#zoom','#pick','#report'].map(s => document.querySelector(s)).filter(e => e && shown(e) && box(e)[2] > box(e)[0]);
       const over = [], low = innerHeight <= 500, asks = document.querySelector('#report').classList.contains('asking');
-      // In a low window the tools have no frame of their own.
-      if (low) parts.push(...[...document.querySelectorAll('#tools button')].filter(shown));
+      // In a low window only the zoom buttons share a frame.
+      if (low) parts.push(...[...document.querySelectorAll('#tools button:not(#zoom button)')].filter(shown));
       // There the sheet for the PIN takes the place of the bar.
       if (low && asks) parts.splice(parts.indexOf(document.querySelector('#bar')),1);
       for (const a of parts) for (const b of parts) if (a.id < b.id) {

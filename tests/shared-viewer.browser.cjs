@@ -573,22 +573,76 @@ test('compact controls and contour captions leave the camera usable through resi
       { id: 2, x: anchor.x + dx, y: anchor.y + dy },
     ],
   });
-  const angle = () => page.locator('#compass span').evaluate(el => {
+  const angle = () => page.locator('#north svg').evaluate(el => {
     const transform = getComputedStyle(el).transform;
     return transform === 'none' ? 0 : new DOMMatrix(transform).b;
   });
+  const compass = page.getByRole('button', { name: 'Keep north up' });
+  const look = () => compass.evaluate(el => getComputedStyle(el).backgroundColor);
+  const twist = async () => {
+    await touch('touchStart', 30, 0);
+    await touch('touchMove', 24, 18);
+    await touch('touchEnd');
+    return marker();
+  };
+  // North stays up from the start.  The same two fingers still zoom.
+  assert.equal(await compass.getAttribute('aria-pressed'), 'true');
+  const on = await look(), still = await twist();
+  assert.equal(await angle(), 0);
+  for (const key of ['width', 'height', 'x', 'y']) near(still[key], resized[key]);
   await touch('touchStart', 30, 0);
-  await touch('touchMove', 24, 18);
+  await touch('touchMove', 48, 36);
   await touch('touchEnd');
-  await marker();
+  near((await marker()).width, resized.width * 2);
+  assert.equal(await angle(), 0);
+  await touch('touchStart', 48, 36);
+  await touch('touchMove', 30, 0);
+  await touch('touchEnd');
+  near((await marker()).width, resized.width);
+  // Switched off it lets them turn the map, and only its color says so.
+  const words = await page.locator('main').innerText();
+  await compass.click();
+  assert.equal(await compass.getAttribute('aria-pressed'), 'false');
+  assert.notEqual(await look(), on);
+  assert.equal(await page.locator('main').innerText(), words);
+  await twist();
   assert(Math.abs(await angle()) > 0.1);
-  await page.getByRole('button', { name: 'Face north' }).click();
+  // Switched on again it brings north back up.
+  await compass.click();
   const north = await marker();
+  assert.equal(await look(), on);
   assert.equal(await angle(), 0);
   near(north.width, resized.width);
   near(north.height, resized.height);
   near(north.x, resized.x);
   near(north.y, resized.y);
+});
+
+test('the right mouse button turns the map only while the compass is off', async t => {
+  const page = await fixturePage(t, { width: 1000, height: 700 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: map }));
+  await page.locator('main').waitFor();
+  const turned = () => page.locator('#north svg').evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(el.style.transform)))));
+  const menus = () => page.evaluate(() => window.menus);
+  await page.evaluate(() => { window.menus = []; addEventListener('contextmenu',e => window.menus.push(e.defaultPrevented)); });
+  const drag = async () => {
+    await page.mouse.move(400,350);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(520,350,{ steps: 4 });
+    await page.mouse.up({ button: 'right' });
+    return turned();
+  };
+  assert.equal(await drag(), '');
+  await page.locator('#north').click();
+  assert.match(await drag(), /^rotate\(0\.7\d*rad\)$/);
+  // After the button is up the mouse moves freely.
+  const before = await turned();
+  await page.mouse.move(600,350);
+  assert.equal(await turned(), before);
+  await page.locator('#north').click();
+  assert.equal(await turned(), '');
+  // The menu of the browser only stays away while it would be in the way.
+  assert.deepEqual(await menus(), [false,true]);
 });
 
 test('keys open and close the notes and the map key, and a long name stays inside a phone', async t => {
@@ -717,9 +771,7 @@ test('the controls name no property, keep apart and stay on the screen at every 
     pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: { ...map, properties, latlon: [40,0,-1e-5,-90,1e-5,0] } }));
   await page.locator('main').waitFor();
   for (const name of Object.values(names)) assert.equal(await page.getByText(name).count(), 0);
-  // Turned, so the compass is there too.  Upright, low, on its side with a notch at
-  // both ends, tablets and desks.
-  await page.addStyleTag({ content: '#north[hidden] { display: grid !important }' });
+  // Upright, low, on its side with a notch at both ends, tablets and desks.
   for (const [width, height, notch] of [[320,700,0],[320,460,0],[412,400,0],[567,400,0],[390,700,0],[430,700,0],[760,700,0],[900,700,0],[901,700,0],
     [568,320,0],[667,375,0],[812,375,47],[844,390,47],[768,1024,0],[834,1112,0],[1280,700,0],[1280,520,0],[1920,1080,0]]) {
     await page.setViewportSize({ width, height });
@@ -734,6 +786,14 @@ test('the controls name no property, keep apart and stay on the screen at every 
       for (const [id, left, top, right, bottom] of list) {
         assert(left >= (id === 'layers' ? 0 : notch) && right <= width - (id === 'layers' ? 0 : notch) && top >= 0 && bottom <= height, `${id} leaves the screen ${at}`);
         if (id !== 'foot' && id !== 'layers') assert(right-left >= 44 && bottom-top >= 44, `${id} is small ${at}`);
+      }
+      // On a phone the zoom buttons are at the bottom right, no wider than the others.
+      if (!panel && (width <= 780 || height <= 500)) {
+        const [plus, minus, north] = ['plus','minus','north'].map(id => list.find(b => b[0] === id));
+        for (const zoom of [plus,minus]) assert.deepEqual([zoom[1],zoom[3]], [north[1],north[3]], `zoom sticks out ${at}`);
+        assert.equal(north[3], Math.max(...list.map(b => b[3])), `a gap beside the compass ${at}`);
+        assert.equal(plus[4], minus[2]);
+        assert(minus[4] > height-100, `zoom is too high ${at}`);
       }
       list.forEach((a, i) => list.slice(i+1).forEach(b => assert(
         a[1] >= b[3]-.5 || b[1] >= a[3]-.5 || a[2] >= b[4]-.5 || b[2] >= a[4]-.5 || (panel && [a[0],b[0]].includes('layers')), `${a[0]} covers ${b[0]} ${at}`)));
@@ -1324,6 +1384,7 @@ test('with covered ground no zoom, drag, turn or resize shows anything beside it
   assert.deepEqual(middle, [0,0,255,255]);
   for (let i = 0; i < 12; i++) await page.locator('#minus').click();
   await filled('zoomed out');
+  await page.locator('#north').click();
   const canvas = page.locator('canvas');
   await canvas.focus();
   for (const [key, times] of [['ArrowLeft',60],['ArrowUp',60],['ArrowRight',90],['ArrowDown',90]]) {
@@ -1338,7 +1399,7 @@ test('with covered ground no zoom, drag, turn or resize shows anything beside it
     send('pointerup',21,160,260); send('pointerup',22,240,540);
   });
   await filled('turned');
-  assert.equal(await page.locator('#north').isVisible(), true);
+  assert.match(await page.locator('#north svg').evaluate(el => el.style.transform), /rotate/);
   await page.setViewportSize({ width: 780, height: 390 });
   await filled('on its side');
   assert.deepEqual(errors, []);
