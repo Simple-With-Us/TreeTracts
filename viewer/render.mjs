@@ -1,7 +1,7 @@
 import { holdsHeights, isPhoto, toScreen, toGround } from './shared-map.mjs';
 import { pondLayer } from './ponds.mjs';
 import { nameLayer } from './names.mjs';
-import { tileSets } from './tiles.mjs';
+import { arrival, tileSets } from './tiles.mjs';
 
 function path(points, close = false) {
   const shape = new Path2D();
@@ -236,7 +236,7 @@ function pictures(rasters, heights, changed) {
     image.state = 'loading';
     img.src = '/map/' + name;
     try {
-      await img.decode();
+      await arrival(img);
       const picture = holdsHeights(name) ? relief(img,heights) : img;
       image.draw = grid ? mosaic(picture, grid) : g => g.drawImage(picture,...bounds);
     } catch (error) {

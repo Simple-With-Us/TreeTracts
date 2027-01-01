@@ -15,6 +15,8 @@ const phone = window.matchMedia('(max-width: 780px) and (min-height: 501px)');
 let model, selection, paint, outlines, extent, bounds, place, view, hit, loaded, extras, slow;
 let epoch = 0, pending, frame, minimum, tap, opener;
 let viewSize, autoFit = true, printing = false;
+// The view of the link, and what is being asked for again.
+let first, slowly, retry, off = false, tries = 0, gone = '', repeat, waits = 0;
 const { forwarding, legacyRoot: legacy, publicMap, reportPath, reportInline } = document.documentElement.dataset;
 // Without this mark the page asks for access before it loads or shows anything.
 const isPublic = publicMap === '' || publicMap === 'true';
@@ -83,8 +85,10 @@ function closeLayers() {
   if (autoFit) resize();
 }
 
-function conceal() {
+function conceal(words = waiting) {
   ++epoch;
+  clearTimeout(slowly); clearTimeout(retry); clearTimeout(repeat);
+  repeat = undefined; gone = '';
   pending?.abort();
   pointers.clear(); tap = undefined;
   selection?.select(null);
@@ -94,7 +98,7 @@ function conceal() {
   main.hidden = true;
   closeLayers();
   status.hidden = false;
-  status.textContent = waiting;
+  if (words) status.textContent = words;
   hit = view = viewSize = undefined;
   printing = false;
   canvas.width = canvas.height = 0;
@@ -104,7 +108,7 @@ function conceal() {
 const list = layerList($('#layers'),picked => {
   if (!model) return;
   $('#only').classList.toggle('hot',list.photoOnly);
-  $('#only span').textContent = list.photoOnly ? 'Show Overlays' : 'Photo Only';
+  $('#only span').textContent = list.photoOnly ? 'Show Layers' : 'Photo Only';
   // A slider only repaints, unless its layer shows for the first time.  Pictures that
   // didn't come are asked for again by a switch, never by a slider.
   load(Boolean(picked));
@@ -197,6 +201,11 @@ function room({ width, height }) {
   // The tools leave the lower part of a phone free, so a wide view may pass under them.
   return bottom - top > 80 ? { top, width: right + (width-right)/2, height: bottom-top, padding: 14 } : { width: right, height };
 }
+// The view that the link opened, also after Show All.
+function home() {
+  if (place === first) fit();
+  else go(first);
+}
 function fit() {
   // A transient panel can cover essentially the whole map on a phone.
   dismiss();
@@ -228,10 +237,19 @@ function go(next) {
   show();
 }
 // Show All stays with the property of the link.  Only a tract has more to show.
-// The address stays as well, so loading the page again returns to the tract.
+// The address stays as well, and the house returns to the tract.
 function showAll() {
   if (tract()) go(entrance(model,place.property));
   else fit();
+}
+// A line of the key for a layer of the report, with the mark it has on the map.
+function sample({ name, color, shape, note }) {
+  const line = document.createElement('p'), mark = document.createElement('i'), title = document.createElement('b');
+  mark.className = 'mark ' + shape;
+  mark.style.setProperty('--c',color);
+  title.textContent = name[0].toUpperCase() + name.slice(1);
+  line.append(mark,' ',title,': ' + note);
+  return line;
 }
 function captions() {
   // A printout keeps the caption of the map it shows.
@@ -251,8 +269,12 @@ function captions() {
   // On paper the panel with the notes is missing.
   if ($('#paper')) $('#paper').textContent = dots ? report.paper(trees(active)) : '';
   $('#parcel-note').hidden = !(active.parcels && model.parcels);
+  $('#outline-note').hidden = Boolean(model.parcels) && !active.parcels;
+  $('#tract-note').hidden = !tract();
+  $('#tree-note').replaceChildren(...dots ? report.layers.filter(({ id }) => active[rowOf(id)]).map(sample) : []);
   $('#name-note').hidden = !(active.names && model.parcels?.owners);
   $('#ground-note').hidden = !active.relief;
+  $('#low-note').hidden = !(active.relief || active.contour || active.lows);
   detail();
 }
 // What is still on its way, or missing.  Close-up pieces often come at once, so
@@ -262,16 +284,29 @@ function detail() {
   const dots = access?.state === 'open' && report?.status(), pictures = paint.status(layers()) || dots, { waiting = 0, failed = false } = paint.detail ?? {};
   if (!waiting) { clearTimeout(slow); slow = undefined; }
   else if (slow === undefined) slow = setTimeout(() => { slow = true; detail(); },1500);
-  const words = unreached ? 'Report hidden until access can be checked' : pictures === 'missing' ? (dots === 'missing' ? 'A tree layer' : 'A picture') + ' is missing, reload to try again' : pictures ? 'Loading pictures…' :
-    failed ? 'Some photo detail is missing, reload to try again' : waiting && slow === true ? 'Loading a sharper photo…' : model.aerialLabel;
+  const lost = pictures === 'missing' ? (dots === 'missing' ? 'A tree layer' : 'A picture') + ' is missing.' : !pictures && failed ? 'Some photo detail is missing.' : '';
+  // The words stay while it is asked for again, so that the line doesn't flicker.
+  if (lost || (!pictures && !waiting)) gone = lost;
+  if (!gone) { clearTimeout(repeat); repeat = undefined; waits = 0; }
+  else if (lost) repeat ??= setTimeout(() => { repeat = undefined; if (!document.hidden) again(); },[10,20,40,60][Math.min(waits++,3)]*1000);
+  const words = unreached ? 'Report hidden until access can be checked' : gone ? gone + '\u00a0 Trying again…' : pictures ? 'Loading pictures…' :
+    waiting && slow === true ? 'Loading a sharper photo…' : model.aerialLabel;
   if ($('#photo-line').textContent !== words) $('#photo-line').textContent = words;
   // Only a lack is read out, and only once.
-  const lack = unreached || pictures === 'missing' || (!pictures && failed) ? words : '';
+  const lack = unreached || gone ? words : '';
   if ($('#lack').textContent !== lack) $('#lack').textContent = lack;
 }
 
+// Pictures and pieces that didn't come.
+function again() {
+  load();
+  schedule();
+}
+
 async function prepare() {
-  const data = await read('map.json');
+  // Long enough for a weak signal.  A request that hangs would never be tried again.
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(),90000);
+  const data = await read('map.json',stop.signal).finally(() => clearTimeout(timer));
   // A browser reads some paths, such as /\host, as another site.
   if (isPublic && !(reportPath?.startsWith('/') && new URL(reportPath,location.href).origin === location.origin)) {
     throw new TypeError('The report has no address');
@@ -327,22 +362,41 @@ function load(again = true) {
   captions();
 }
 
-function arrive() {
-  let next;
-  if (isPublic) next = resolveEntrance(location.pathname,model.entrances);
-  else {
-    const slug = resolveView(location.pathname,outlines,legacy);
-    next = new URL(location.href).searchParams.get('view') === 'all' ? null : { property: slug };
+function destination() {
+  if (isPublic) return resolveEntrance(location.pathname,model.entrances);
+  const slug = resolveView(location.pathname,outlines,legacy);
+  return new URL(location.href).searchParams.get('view') === 'all' ? null : { property: slug };
+}
+// A dropped signal is no reason to load the page again, because then nothing may come
+// back at all.  The map is asked for again after a pause, and at once when the signal or
+// the visitor returns.
+function unloaded() {
+  if (!off) {
+    const button = document.createElement('button');
+    button.className = 'plain';
+    button.textContent = 'Try Again';
+    button.onclick = () => { off = false; enter(); };
+    status.textContent = 'The map didn\u2019t load.\u00a0 It tries again by itself.';
+    status.append(button);
+    off = true;
   }
-  go(next);
+  retry = setTimeout(() => { if (!document.hidden) enter(); },[5,15,30,60][Math.min(tries++,3)]*1000);
+}
+function back() {
+  if (off) enter();
+  else if (gone && !main.hidden) again();
 }
 // A kept protected page already has a decoded map.  Hide it synchronously on
 // exit and require a fresh, explicit grant before exposing any of it on
 // restoration.  A public map has nothing to hide and keeps its view.
 async function enter() {
-  conceal();
+  // While the map tries again, the line that says so stays.
+  conceal(off ? '' : waiting);
   const ticket = epoch;
+  let lost = false;
   pending = new AbortController();
+  // Nothing is stopped by this.  The map may still come.
+  if (isPublic && !off) slowly = setTimeout(() => { status.textContent = 'Still loading.\u00a0 The signal may be weak.'; },8000);
   try {
     if (!isPublic) {
       const access = await fetch('/map/access',{ ...options, signal: pending.signal });
@@ -355,13 +409,23 @@ async function enter() {
       throw error;
     }));
     if (ticket !== epoch) return;
+    clearTimeout(slowly);
+    // An unknown address asks for no picture.
+    lost = true;
+    first = destination();
+    lost = off = false;
+    tries = 0;
     load();
-    arrive();
+    go(first);
   } catch {
     if (ticket !== epoch) return;
-    conceal();
-    status.textContent = isPublic ? 'Map unavailable.  Check the link and reload the page.' :
-      'Map unavailable.  Check access and reopen the link.';
+    if (!isPublic || lost) {
+      off = false;
+      conceal(isPublic ? 'This link doesn\u2019t lead to a map.\u00a0 Check the address.' : 'Map unavailable.\u00a0 Check access and reopen the link.');
+    } else {
+      conceal('');
+      unloaded();
+    }
   }
 }
 
@@ -633,7 +697,7 @@ $('#only').onclick = () => { list.photoOnly = !list.photoOnly; };
 document.addEventListener('keydown',e => { if (e.key === 'Escape') { dismiss(); closeLayers(); } });
 for (const button of document.querySelectorAll('.close')) button.onclick = dismiss;
 $('#all').onclick = showAll;
-$('#fit').onclick = () => fit();
+$('#fit').onclick = home;
 $('#north').onclick = () => {
   if (view && view.angle) move(center(),center(),1,-view.angle);
 };
@@ -663,7 +727,7 @@ canvas.onkeydown = e => {
   if (delta) move([0,0],delta);
   else if (['+','='].includes(e.key)) zoom(1.6);
   else if (e.key === '-') zoom(1/1.6);
-  else if (e.key === 'Home') fit();
+  else if (e.key === 'Home') home();
   else if (e.key === 'Enter') inspect(center());
   else return;
   e.preventDefault();
@@ -775,9 +839,11 @@ if (isPublic) {
     if (access) access.aside(); else tell();
   });
   // The browser kept the map, maybe with a picture missing.
-  window.addEventListener('pageshow',event => { if (event.persisted && !main.hidden) load(); });
+  window.addEventListener('pageshow',event => { if (event.persisted && !main.hidden) again(); });
+  window.addEventListener('online',back);
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) back(); });
 } else {
-  window.addEventListener('pagehide',conceal);
+  window.addEventListener('pagehide',() => conceal());
   window.addEventListener('pageshow',event => { if (event.persisted) enter(); });
 }
 // The host may be sending an old saved link on to the report.

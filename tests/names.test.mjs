@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nameLayer, places, textSize } from '../viewer/names.mjs';
-import { tileSets } from '../viewer/tiles.mjs';
+import { arrival, tileSets } from '../viewer/tiles.mjs';
 import { measure, toMap } from '../viewer/tools.mjs';
 import { parseResponse, toScreen } from '../viewer/shared-map.mjs';
 
@@ -273,6 +273,8 @@ test('photo pieces need an area, rising sharpness and a plain name', () => {
 
 test('a rounded size asks for no piece beyond the last one', t => {
   const asked = [];
+  // The pieces never come here, so the time they may take must not hold up the run.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   globalThis.Image = class { set src(v) { asked.push(v); } decode() { return new Promise(() => {}); } };
   t.after(() => { delete globalThis.Image; });
   // 768 pixels of 5 cm in pieces of 256.
@@ -289,4 +291,22 @@ test('the ruler measures length and area, and a position lands on its place', ()
   const latitude = latlon[0]+latlon[1]*place[0]+latlon[2]*place[1], longitude = latlon[3]+latlon[4]*place[0]+latlon[5]*place[1];
   toMap(latlon,latitude,longitude).forEach((v, i) => assert(Math.abs(v-place[i]) < 1e-3));
   assert.deepEqual(toScreen(view,place), place);
+});
+
+test('a hanging picture gets 3, 6 and then always 12 minutes, and 3 again once it has come', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const picture = decode => ({ src: 'https://map.invalid/map/tiles/a/0/1_1.webp', decode }), hang = () => new Promise(() => {});
+  async function given(minutes) {
+    let over = false;
+    const wait = arrival(picture(hang)).catch(() => { over = true; });
+    t.mock.timers.tick(minutes * 60000 - 1);
+    await new Promise(resolve => { setImmediate(resolve); });
+    assert.equal(over,false);
+    t.mock.timers.tick(1);
+    await wait;
+    assert.equal(over,true);
+  }
+  for (const minutes of [3,6,12,12]) await given(minutes);
+  await arrival(picture(async () => {}));
+  await given(3);
 });

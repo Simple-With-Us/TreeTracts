@@ -2,6 +2,20 @@
 // the nearest to its center first, and pieces that left it are let go again.
 const AT_ONCE = 6, SPARE = 12;
 
+// A request that hangs would never be asked for again.  After three minutes it counts as failed.
+// An image doesn't tell whether it is still arriving, so a slow one is stopped too, and each further try gets twice as long, up to twelve minutes.
+const patience = new Map();
+export async function arrival(img) {
+  const address = img.src, limit = patience.get(address) || 180000;
+  let timer;
+  try {
+    await Promise.race([img.decode(), new Promise((_, reject) => {
+      timer = setTimeout(() => { patience.set(address,Math.min(limit * 2,720000)); img.src = ''; reject(new Error('The picture did not arrive')); },limit);
+    })]);
+    patience.delete(address);
+  } finally { clearTimeout(timer); }
+}
+
 const bounds = points => [Math.min,Math.max].flatMap(most => [0,1].map(i => most(...points.map(p => p[i]))));
 const corners = ([l, t, r, b]) => [[l,t],[r,t],[r,b],[l,b]];
 const touch = (a, b) => a[0] < b[2] && a[1] < b[3] && a[2] > b[0] && a[3] > b[1];
@@ -51,7 +65,7 @@ export function tileSets(sets, changed) {
     open.add(piece);
     img.src = piece.src;
     try {
-      await img.decode();
+      await arrival(img);
       if (piece.img !== img) return;
       piece.ready = true;
     } catch {
