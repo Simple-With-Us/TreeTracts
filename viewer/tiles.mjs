@@ -4,8 +4,12 @@ const AT_ONCE = 6, SPARE = 12;
 
 // A request that hangs would never be asked for again.  After three minutes it counts as failed.
 export async function arrival(img) {
-  const timer = setTimeout(() => { img.src = ''; },180000);
-  try { await img.decode(); } finally { clearTimeout(timer); }
+  let timer;
+  try {
+    await Promise.race([img.decode(), new Promise((_, reject) => {
+      timer = setTimeout(() => { img.src = ''; reject(new Error('The picture did not arrive')); },180000);
+    })]);
+  } finally { clearTimeout(timer); }
 }
 
 const bounds = points => [Math.min,Math.max].flatMap(most => [0,1].map(i => most(...points.map(p => p[i]))));
