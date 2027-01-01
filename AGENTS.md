@@ -1,6 +1,6 @@
 # TreeTracts
 
-TreeTracts (`TT`) contains the farm package specification, checker and fictional examples.  The live viewer remains in Personal-Site until its migration is coordinated.  Keep a single source for the live map.
+TreeTracts (`TT`) holds the source of the live site:  the shared map in `viewer/` and the full report in `farm/`.  It also holds the farm package specification, its checker and fictional examples.  Change the report here.  The copy in Personal-Site is the old one and stays as it is until a release has been built from this repository.
 
 ## Inter-Agent Coordination
 
@@ -15,7 +15,8 @@ Use the configured fleet roots on each host.  Never put a task worktree inside 
 
 ## Package Changes
 
-- Keep all example data fictional.  Exclude local flight exports, working reviews, contact details, service configuration and credentials.
+- `farm/data/` holds the real data of the family farm that the report shows, and nothing else does.  Owner names, real link names, photos, server details and anything that isn’t in that folder yet stay out.
+- Keep all other example and test data fictional.  Exclude local flight exports, working reviews, contact details, service configuration and credentials.
 - Keep each farm’s identity, assets and revisions separate.  Avoid breaking stable links when a display name changes.
 - Preserve the distinction between an observation, an unresolved question and a missing measurement.  Tree identification and reconciliation require independent visual review of each tree.
 - If the format changes, update the reference, example and tests together.
@@ -25,5 +26,7 @@ Use the configured fleet roots on each host.  Never put a task worktree inside 
 ```sh
 python3 scripts/check_farm.py examples/meadow-bend
 python3 -m unittest discover -s tests
+node --test tests/*.test.mjs
+(cd tests/farm-e2e && npm ci && npm run test:unit && npm test)
 git diff --check
 ```

@@ -2,6 +2,8 @@
 
 ## January 1, 2027
 
+The source of the full report moved here from [Personal-Site](https://github.com/Simple-With-Us/Personal-Site/tree/6ca7eb84d1cec149bec5a595579338c0dbe27813/farm), in `farm/` with its tests in `tests/farm-e2e/`.  Built from here with the same photo list, the page and its data files are byte for byte the ones on the site.  Next, the host’s rules and release tools move here too, and the first release gets built from this repository.  After that the old copy gets a pointer.
+
 The public map can open the protected report in place, behind a Report button with a lock.  A host switches this on with one mark and serves three more protected addresses, so the live map doesn’t change until then.  The [viewer guide](viewer/README.md#report-on-the-public-map) has the addresses, the data format and the rules for access.  Next, a host tries it with its real access gate before a release.  Older photo dates, the comparison and the survival maps are still only in the full report.
 
 ## December 31, 2026

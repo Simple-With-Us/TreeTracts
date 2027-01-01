@@ -1,10 +1,20 @@
 # Viewer Migration
 
-TreeTracts is taking over the farm tools in stages.  The [current viewer and packer](https://github.com/Simple-With-Us/Personal-Site/tree/443f09ab11279e046ec95e95a5e4ca94e95097a2/farm) remain the release source.  The live map has its own protected deployment outside the portfolio site.  Merging a tool here does not publish a map.
+TreeTracts took over the farm site in stages.  The live map has its own protected deployment outside the portfolio site.  Merging here does not publish a map.
+
+| Part | Where it is now |
+|---|---|
+| Shared map, report on the map, PIN page and lock | `viewer/`, live from here |
+| Full report:  page, data, packer, download tables | `farm/`, copied from [Personal-Site at `6ca7eb8`](https://github.com/Simple-With-Us/Personal-Site/tree/6ca7eb84d1cec149bec5a595579338c0dbe27813/farm) |
+| Browser tests of the full report | `tests/farm-e2e/` |
+| Rules of the web server, release and rollback tools | not here yet |
+| Photos, height pictures, contours, the numbered squares, the water page, the PDF, real link names, server settings | kept outside Git |
+
+The files in `farm/` are unchanged copies, apart from paths in its notes and tests.  Two differ on purpose.  `farm/prepare_photos.py` is the newer version described below.  `farm/edition.py` is new and does what the release tools did by hand.  Packed with the photo list of the live edition, `farm/` gives the same page and the same 54 data files as that edition, byte for byte.
 
 ## Photo Preparation
 
-The initial import came from Personal-Site at `443f09ab`.  The two repositories now differ.  During [PR #2](https://github.com/Simple-With-Us/TreeTracts/pull/2), TreeTracts changed `farm/prepare_photos.py` to stream one date at a time with `read_dates` and `read_object`.  It checks all three layouts before writing, uses `valid_number` to reject invalid bounds with `ValueError` before mixed arithmetic, and rejects JPEG APP1 and comment markers even when Pillow omits decoded metadata.  The live publisher still uses the Personal-Site version.
+The initial import came from Personal-Site at `443f09ab`.  The two repositories now differ.  During [PR #2](https://github.com/Simple-With-Us/TreeTracts/pull/2), TreeTracts changed `farm/prepare_photos.py` to stream one date at a time with `read_dates` and `read_object`.  It checks all three layouts before writing, uses `valid_number` to reject invalid bounds with `ValueError` before mixed arithmetic, and rejects JPEG APP1 and comment markers even when Pillow omits decoded metadata.  The photos of the live edition were prepared with the Personal-Site version.
 
 TreeTracts renamed `tests/farm_prepare_photos.py` to `tests/test_prepare_photos.py` for standard discovery and expanded the tests.  The child process keeps the parent’s import paths, and the optional suite skips when Pillow or WebP is unavailable.  Use the [preparation instructions](../README.md#prepare-existing-photo-layers) with trusted local inputs.  The tests generate their own tiles, check the exact JPEG bytes and seams and exercise the failure cases.  A skipped photo suite means the optional image dependencies still need verification.
 
@@ -14,7 +24,7 @@ python3 -B -m unittest discover -s tests -p test_prepare_photos.py -v
 
 ## Public Map and Protected Report
 
-The [shared map](../viewer/README.md) is separate from the detailed report.  The report still comes from the release source above.  Before a host opens the map to everyone:
+The [shared map](../viewer/README.md) is separate from the detailed report.  Before a host opens the map to everyone:
 
 - List every public file with its digest and serve only those without a PIN.  Look for measurements, positions and counts of trees, camera data, contact details and server paths in each of them.
 - Ask for the report and all of its files, at their current and older addresses, without a PIN.  Include HEAD, byte ranges and conditional requests.  Only the entry page may come back.
