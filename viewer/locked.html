@@ -13,11 +13,12 @@
   // from inside another page.
   (async () => {
     const name = 'map-locked';
-    let done = window !== top;
+    let done = window !== top, noted = false;
+    try { noted = Boolean(localStorage.getItem(name)); } catch { /* blocked */ }
     function tell(what) {
       if (done) return;
       done = true;
-      try { localStorage.setItem(name,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+      try { localStorage.setItem(what,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
       try { new BroadcastChannel(name).postMessage(what); } catch { /* unsupported */ }
     }
     // Somebody who leaves before the answer still lets the reports ask for themselves.
@@ -28,8 +29,10 @@
           cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(2000),
         });
         done ||= status === 204;
+        noted ||= status === 401;
       } catch { /* no answer, so better tell */ }
-      tell(name);
+      // A note from the click, or a clear no, needs no second note.
+      tell(noted ? 'map-check' : name);
     }
     location.replace('/');
   })();

@@ -754,7 +754,11 @@ if (isPublic) {
     channel?.postMessage(name);
   };
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
-    if (event.button !== 2) tell();
+    // The lock above has told them already.
+    if (event.button === 2 || event.defaultPrevented) return;
+    tell();
+    // Without a channel this window doesn't hear itself.
+    access?.check(true);
   });
   // The browser kept the map, maybe with a picture missing.
   window.addEventListener('pageshow',event => { if (event.persisted && !main.hidden) load(); });

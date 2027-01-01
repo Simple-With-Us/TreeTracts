@@ -129,8 +129,9 @@
     localStorage.getItem(NAME);
     told = true;
   } catch { /* blocked */ }
+  // A call to ask again has a place of its own.  The note of a lock stays for the map.
   function tell(what) {
-    try { localStorage.setItem(NAME,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    try { localStorage.setItem(what,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
     channel?.postMessage(what);
   }
   function hear(what) {
@@ -138,7 +139,7 @@
     else locked();
   }
   addEventListener('storage',event => {
-    if (event.key === NAME && event.newValue) hear(event.newValue);
+    if ([NAME,CHECK].includes(event.key) && event.newValue) hear(event.newValue);
   });
   for (const type of ['click','auxclick']) addEventListener(type,event => {
     if (event.button === 2 || !event.target.closest?.(LINK)) return;
