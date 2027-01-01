@@ -26,16 +26,16 @@ const assets = new Map(['index.html','map.css','map.mjs','shared-map.mjs','rende
   .map(name => [name,readFileSync(join(__dirname,'..','viewer',name))]));
 const mime = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 
-// Wait for a view.  The label for screen readers names every view, the foot of the map
-// only a tract.  Each call says what must stand there, and '' means nothing.
+// Wait for a view.  The label for screen readers and the browser tab name every view, the
+// foot of the map only a tract.  Each call says what must stand there, and '' means nothing.
 function inView(page, title, foot) {
   assert.equal(typeof foot, 'string');
-  return page.waitForFunction(([title, name]) => {
+  return page.waitForFunction(([title, name, tab]) => {
     const label = document.querySelector('#selection');
     return !document.querySelector('main').hidden && label.textContent === name && label.hidden === !name &&
       document.querySelector('canvas').getAttribute('aria-label').startsWith(title + ' map.') &&
-      document.title === (name || 'Property Map') + ' · TreeTracts';
-  }, [title === 'Show All' ? 'Property' : title, foot]);
+      document.title === tab + ' · TreeTracts';
+  }, title === 'Show All' ? ['Property', foot, 'Property Map'] : [title, foot, title]);
 }
 
 // The switches are in a panel of their own.
