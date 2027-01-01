@@ -2,7 +2,8 @@
 // The host decides.  This only asks it, passes the PIN on and keeps open windows
 // in step with guard.js.  It knows nothing of the report and holds none of it.
 const ACCESS = '/map/access', UNLOCK = '/_tt/unlock', LOGOUT = '/_tt/logout';
-const NAME = 'map-locked', CHECK = 'map-check', BEFORE = 'map-report';
+// NAME and CHECK only call the other windows.  Each lock has a NOTE, under a key of its own.
+const NAME = 'map-locked', CHECK = 'map-check', NOTE = 'map-lock-', OLD = 'map-settled', BEFORE = 'map-report';
 const TIMEOUT = 8000, SLOWEST = 8000, OFTEN = 5*60*1000;
 
 // `changed` gets each new state and must have cleared the screen when it returns:
@@ -11,8 +12,8 @@ const TIMEOUT = 8000, SLOWEST = 8000, OFTEN = 5*60*1000;
 //            is true once an answer has failed to come.
 //   locked   show nothing of it and keep nothing
 export function reportAccess(changed) {
-  let state = 'locked', turn = 0, ending, unstored = '', channel, told = false, blocked = true, printing = false;
-  const requests = new Set();
+  let state = 'locked', turn = 0, ending, channel, told = false, printing = false;
+  const requests = new Set(), unstored = new Set();
   const background = () => document.visibilityState === 'hidden';
 
   function become(next, waiting = false) {
@@ -31,20 +32,26 @@ export function reportAccess(changed) {
   function remember(open) {
     try { if (open) localStorage.setItem(BEFORE,'1'); else localStorage.removeItem(BEFORE); } catch { /* blocked */ }
   }
-  // Every lock leaves a note of its own, here, in another window or in guard.js.  It stays
-  // until the host has confirmed the lock or somebody has entered the PIN again, and a
-  // reload doesn't forget it.  What the browser doesn't store this window keeps itself.
-  function note() {
-    let stored = '';
-    try { stored = localStorage.getItem(NAME) ?? ''; } catch { /* blocked */ }
-    // An older page wrote calls to ask again in the same place.
-    return (stored.startsWith(CHECK) ? '' : stored) + unstored;
+  // Every lock leaves a note, here, in another window or in guard.js.  It stays until the
+  // host has confirmed the lock or somebody has entered the PIN again, and a reload doesn't
+  // forget it.  What the browser doesn't store this window keeps itself.
+  function notes() {
+    const found = [...unstored];
+    try {
+      found.push(...Object.keys(localStorage).filter(key => key.startsWith(NOTE)));
+      // A page from before the notes left its words in place of a call.
+      const words = localStorage.getItem(NAME);
+      if (words && !words.includes(NOTE) && !words.startsWith(CHECK) && words !== localStorage.getItem(OLD)) found.push(words);
+    } catch { /* blocked */ }
+    return found;
   }
-  // `asked` is the note from before the question.  An answer says nothing about a newer lock.
+  // `asked` are the notes from before a question.  Its answer says nothing about a newer
+  // lock, and no two locks share a key, so a lock that comes right now loses nothing.
   function settle(asked) {
-    if (!asked || note() !== asked) return;
-    unstored = '';
-    try { localStorage.removeItem(NAME); } catch { /* blocked */ }
+    for (const note of asked) {
+      unstored.delete(note);
+      try { if (note.startsWith(NOTE)) localStorage.removeItem(note); else localStorage.setItem(OLD,note); } catch { /* blocked */ }
+    }
   }
   function drop() {
     remember(false);
@@ -65,7 +72,7 @@ export function reportAccess(changed) {
     }
   }
   async function ask(firm) {
-    const asked = note();
+    const asked = notes();
     try {
       const status = await host(ACCESS,{},undefined,firm);
       if (status === 401) settle(asked);
@@ -82,13 +89,13 @@ export function reportAccess(changed) {
     const mine = leave();
     await ending;
     if (mine !== turn) return 'stale';
-    const asked = note();
+    const asked = notes().length;
     let answer = await ask();
     if (mine !== turn) return 'stale';
     // The host may not have heard of the last lock yet, here or in another window.
     // Until it says so itself, only the PIN opens the report.  A yes from before it
     // said so is too old.
-    if (answer === 'open' && (asked || note())) answer = 'locked';
+    if (answer === 'open' && (asked || notes().length)) answer = 'locked';
     if (answer === 'open') {
       remember(true);
       // The answer came too late for a page that has left the screen.
@@ -106,7 +113,7 @@ export function reportAccess(changed) {
     // A lock that still is on its way would end the new access.
     await ending;
     if (mine !== turn) return 'stale';
-    const asked = note();
+    const asked = notes();
     let status, ok = false;
     try {
       await host(UNLOCK,{ redirect: 'error', headers: { Authorization: 'Basic ' + btoa('map:' + pin) } },async response => {
@@ -121,7 +128,7 @@ export function reportAccess(changed) {
     }
     settle(asked);
     // Somebody has locked it again meanwhile.
-    if (note()) return 'stale';
+    if (notes().length) return 'stale';
     // Only the host knows whether the browser kept the access.
     const answer = await open();
     return answer === 'locked' ? 'refused' : answer;
@@ -141,6 +148,12 @@ export function reportAccess(changed) {
     })();
     return ending;
   }
+  // The lock happens in another tab.  This one hears only of the others.
+  function aside() {
+    leave();
+    drop();
+    tell(NAME);
+  }
   // Asks again about a report that is open.  Covered, it opens only after a fresh 204.
   async function check(cover) {
     if (state === 'locked') return;
@@ -148,9 +161,9 @@ export function reportAccess(changed) {
     if (cover) become('covered');
     if (background()) return;
     for (let pause = 250; ; pause = Math.min(2*pause,SLOWEST)) {
-      const asked = note(), answer = await ask();
+      const asked = notes().length, answer = await ask();
       if (mine !== turn) return;
-      if (answer === 'open' && !asked && !note()) return become('open');
+      if (answer === 'open' && !asked && !notes().length) return become('open');
       if (answer !== 'unknown') {
         // Also where this page slept in the browser's own cache during a lock that failed.
         drop();
@@ -173,33 +186,34 @@ export function reportAccess(changed) {
   try {
     localStorage.getItem(NAME);
     told = true;
-    // It can be full.
-    localStorage.setItem('map-test','1');
-    localStorage.removeItem('map-test');
-    blocked = false;
   } catch { /* blocked */ }
-  // A call to ask again has a place of its own, so that it never covers the note of a lock.
+  // The call for a lock names its note, if the browser has stored it.
   function tell(what) {
-    const words = what + ' ' + Date.now() + ' ' + Math.random();
-    try { localStorage.setItem(what,words); } catch { if (what === NAME) unstored = words; }
-    channel?.postMessage(what);
+    let words = what;
+    if (what === NAME) {
+      const note = NOTE + Date.now() + '-' + Math.random();
+      try { localStorage.setItem(note,'1'); words += ' ' + note; } catch { unstored.add(note); }
+    }
+    try { localStorage.setItem(what,words + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    channel?.postMessage(words);
   }
   function hear(what) {
     if (String(what).startsWith(CHECK)) {
       // A closed report may still wait for word of its lock.
-      if (state === 'locked' && note()) ask();
+      if (state === 'locked' && notes().length) ask();
       else check(false);
       return;
     }
     leave();
     drop();
-    if (blocked) unstored = NAME + ' ' + Math.random();
+    // Nothing is stored about this lock, so this window remembers it.
+    if (!String(what).includes(NOTE)) unstored.add(NOTE + Math.random());
   }
   addEventListener('storage',event => {
     if ([NAME,CHECK].includes(event.key) && event.newValue) hear(event.newValue);
   });
   // A lock in the full report leads to a map, which can find out how it went.
-  if (note()) ask();
+  if (notes().length) ask();
 
   // A phone can put the page in the background while it draws the printout.
   addEventListener('beforeprint',() => { printing = true; });
@@ -219,11 +233,11 @@ export function reportAccess(changed) {
   setInterval(() => { if (state === 'open' && !background()) check(false); },OFTEN);
 
   return {
-    open, unlock, lock, check,
+    open, unlock, lock, aside, check,
     get state() { return state; },
     // Whether the report was open here before, so it may come back by itself.
     get before() { try { return localStorage.getItem(BEFORE) === '1'; } catch { return false; } },
     // Whether a lock is still open, so that this browser may have access.
-    get doubtful() { return Boolean(note()); },
+    get doubtful() { return notes().length > 0; },
   };
 }

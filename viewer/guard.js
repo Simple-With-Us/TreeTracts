@@ -5,7 +5,7 @@
 // The link that locks the maps has the id lockMaps.
 (() => {
   'use strict';
-  const ACCESS = '/map/access', LINK = '#lockMaps', NAME = 'map-locked', CHECK = 'map-check';
+  const ACCESS = '/map/access', LINK = '#lockMaps', NAME = 'map-locked', CHECK = 'map-check', NOTE = 'map-lock-';
   const TIMEOUT = 8000, SLOWEST = 8000;
   const LOCKED = 'The maps were locked.\u00a0 Reload this page to open it again.';
   const root = document.documentElement;
@@ -129,10 +129,15 @@
     localStorage.getItem(NAME);
     told = true;
   } catch { /* blocked */ }
-  // A call to ask again has a place of its own.  The note of a lock stays for the map.
+  // A lock leaves a note under a key of its own, which the map settles.  The call names it.
   function tell(what) {
-    try { localStorage.setItem(what,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
-    channel?.postMessage(what);
+    let words = what;
+    if (what === NAME) {
+      const note = NOTE + Date.now() + '-' + Math.random();
+      try { localStorage.setItem(note,'1'); words += ' ' + note; } catch { /* blocked */ }
+    }
+    try { localStorage.setItem(what,words + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    channel?.postMessage(words);
   }
   function hear(what) {
     if (what.startsWith(CHECK)) check();

@@ -156,30 +156,32 @@ async function ended(host, page) {
   await settled(page);
 }
 // Nothing in the browser says any more that a lock is open.
-const settled = page => page.waitForFunction(() => localStorage.getItem('map-locked') === null);
+const settled = page => page.waitForFunction(() => !Object.keys(localStorage).some(key => key.startsWith('map-lock-')));
+const notes = page => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('map-lock-')).sort());
+const leave = (page, note) => page.evaluate(note => { localStorage.setItem('map-lock-' + note,'1'); },note);
 // A browser that still has access gets no further than the PIN.
-async function pinned(page) {
+async function pinned(page, pending = true) {
   await click(page,'Report, locked');
   await page.waitForTimeout(200);
   assert.equal(await page.locator('#pin').isVisible(),true);
-  await bare(page,true);
+  await bare(page,true,pending);
   await click(page,'Not Now');
 }
-// A lock from elsewhere.  Its note stays until somebody has settled it.
+// A lock from elsewhere.  Its note stays until somebody has settled it, or is settled already.
 const say = (page, note = true) => page.evaluate(note => {
-  if (note) localStorage.setItem('map-locked','map-locked 1 1');
-  new BroadcastChannel('map-locked').postMessage('map-locked');
+  if (note) localStorage.setItem('map-lock-1','1');
+  new BroadcastChannel('map-locked').postMessage('map-locked map-lock-1');
 },note);
 // Nothing that came from the host's protected side is left in the page.
 // Only the note of a lock may be left, as long as the host hasn’t confirmed it.
-async function bare(page, pending = false) {
+async function bare(page, pending = false, noted = pending) {
   const left = await page.evaluate(pending => ({
     words: document.body.textContent.match(/~\d|Made-up|Example trees|likely dead|live pines|Health Report|Full Report/g),
     rows: document.querySelectorAll('.more').length, panel: document.querySelector('#report > div').childElementCount,
     card: document.querySelector('#detail').classList.contains('trees'), lock: pending || document.querySelector('#lock').hidden,
-    pin: document.querySelector('#pin').value, kept: Object.keys(localStorage).filter(key => !['map-locked','map-check','property-map-layers'].includes(key)), pending: localStorage.getItem('map-locked') !== null,
+    pin: document.querySelector('#pin').value, kept: Object.keys(localStorage).filter(key => !['map-locked','map-check','map-settled','property-map-layers'].includes(key) && !key.startsWith('map-lock-')), pending: Object.keys(localStorage).some(key => key.startsWith('map-lock-')),
   }),pending);
-  assert.deepEqual(left,{ words: null, rows: 0, panel: 0, card: false, lock: true, pin: '', kept: [], pending });
+  assert.deepEqual(left,{ words: null, rows: 0, panel: 0, card: false, lock: true, pin: '', kept: [], pending: noted });
   assert.equal(await colored(page),0);
   assert.equal(await colored(page,GREEN),0);
 }
@@ -327,7 +329,7 @@ test('no late answer opens the report again', async t => {
   await page.getByText('Opening the report').waitFor();
   while (!release) await new Promise(resolve => setTimeout(resolve,20));
   delete host.wait['/map/report.json'];
-  await page.evaluate(() => { dispatchEvent(new StorageEvent('storage',{ key: 'map-locked', newValue: 'map-locked 1' })); });
+  await page.evaluate(() => { dispatchEvent(new StorageEvent('storage',{ key: 'map-locked', newValue: 'map-locked map-lock-1 1' })); });
   release();
   await page.waitForTimeout(300);
   await bare(page);
@@ -338,7 +340,7 @@ test('no late answer opens the report again', async t => {
   await click(page,'Report, locked');
   await page.locator('#pin').pressSequentially(PIN);
   while (!answer) await new Promise(resolve => setTimeout(resolve,20));
-  await page.evaluate(() => { dispatchEvent(new StorageEvent('storage',{ key: 'map-locked', newValue: 'map-locked 2' })); });
+  await page.evaluate(() => { dispatchEvent(new StorageEvent('storage',{ key: 'map-locked', newValue: 'map-locked map-lock-2 2' })); });
   answer();
   await page.waitForTimeout(300);
   await bare(page);
@@ -551,7 +553,7 @@ test('nothing that follows a lock stops it, and an unconfirmed one needs the PIN
   host.wait['/_tt/logout'] = () => 503;
   host.tokens.clear();
   await unlock(page);
-  assert.equal(await page.evaluate(() => localStorage.getItem('map-locked')),null);
+  assert.deepEqual(await notes(page),[]);
   // The page can\u2019t even clear itself, and the lock reaches the host all the same.
   delete host.wait['/_tt/logout'];
   await page.evaluate(() => { CanvasRenderingContext2D.prototype.clearRect = () => { throw new Error('made up'); }; });
@@ -758,11 +760,12 @@ test('a late no of the host settles no newer lock', async t => {
   host.wait['/_tt/logout'] = () => 503;
   await click(second,'Lock Report');
   await second.getByText('didn\u2019t confirm the lock').waitFor();
-  const note = () => second.evaluate(() => localStorage.getItem('map-locked')), newer = await note();
-  assert.ok(newer);
+  // The PIN has settled the older one.
+  const newer = await notes(second);
+  assert.equal(newer.length,1);
   held.release();
   await second.waitForTimeout(400);
-  assert.equal(await note(),newer);
+  assert.deepEqual(await notes(second),newer);
   await second.reload();
   await pinned(second);
   assert.equal(host.tokens.size,1);
@@ -770,24 +773,23 @@ test('a late no of the host settles no newer lock', async t => {
   await first.close();
 
   // The same where the newer note is there before any word of it:  on a start, ...
-  const write = (page, words) => page.evaluate(words => { localStorage.setItem('map-locked',words); },words);
   host.tokens.clear();
   held = hold(host,'/map/access',undefined,true);
   await second.reload();
   await held.asked;
-  await write(second,'map-locked 2 2');
+  await leave(second,2);
   held.release();
   await second.waitForTimeout(300);
-  assert.equal(await note(),'map-locked 2 2');
+  assert.deepEqual(await notes(second),['map-lock-2']);
   // ... when the PIN is checked, ...
   held = hold(host,'/_tt/unlock',undefined,true);
   await click(second,'Report, locked');
   await second.locator('#pin').pressSequentially(PIN);
   await held.asked;
-  await write(second,'map-locked 3 3');
+  await leave(second,3);
   held.release();
   await second.getByText('closed in the meantime').waitFor();
-  assert.equal(await note(),'map-locked 3 3');
+  assert.deepEqual(await notes(second),['map-lock-3']);
   await click(second,'Not Now');
   await pinned(second);
   // ... when an open report is asked about, ...
@@ -796,20 +798,20 @@ test('a late no of the host settles no newer lock', async t => {
   held = hold(host,'/map/access',undefined,true);
   await second.evaluate(() => { dispatchEvent(new Event('focus')); });
   await held.asked;
-  await write(second,'map-locked 4 4');
+  await leave(second,4);
   held.release();
   await second.getByRole('button',{ name: 'Report, locked' }).waitFor();
-  assert.equal(await note(),'map-locked 4 4');
+  assert.deepEqual(await notes(second),['map-lock-4']);
   // ... and when the full report finds out and calls the others.
   await unlock(second);
   const full = await tab('/old');
   await full.waitForFunction(() => !('mapHidden' in document.documentElement.dataset));
   await second.close();
   host.tokens.clear();
-  await write(full,'map-locked 5 5');
+  await leave(full,5);
   await full.evaluate(() => { dispatchEvent(new Event('focus')); });
   await full.waitForFunction(() => localStorage.getItem('map-check') !== null && !document.querySelector('#lockMaps'));
-  assert.equal(await full.evaluate(() => localStorage.getItem('map-locked')),'map-locked 5 5');
+  assert.deepEqual(await notes(full),['map-lock-5']);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -884,11 +886,11 @@ test('the PIN page settles a lock, the lock page leaves no second note, and a ne
   const { host, tab, base } = await start(t);
   // Somebody has locked the report, and no map has asked how that went.
   const page = await tab('/old');
-  await page.evaluate(() => { localStorage.setItem('map-locked','map-locked 1 1'); });
+  await leave(page,1);
   await page.locator('#pin').fill('1111');
   await page.keyboard.press('Enter');
   await page.getByText('That PIN didn\u2019t match').waitFor();
-  assert.equal(await page.evaluate(() => localStorage.getItem('map-locked')),'map-locked 1 1');
+  assert.deepEqual(await notes(page),['map-lock-1']);
   await page.locator('#pin').fill(PIN);
   await page.keyboard.press('Enter');
   await page.getByText('Full Report').waitFor();
@@ -902,10 +904,11 @@ test('the PIN page settles a lock, the lock page leaves no second note, and a ne
   await page.locator('#pin').fill(PIN);
   await page.keyboard.press('Enter');
   await held.asked;
-  await page.evaluate(() => { localStorage.setItem('map-locked','map-locked 2 2'); });
+  await leave(page,2);
+  await page.evaluate(() => { localStorage.setItem('map-locked','map-locked map-lock-2 2'); });
   held.release();
   await page.getByText('Full Report').waitFor();
-  assert.equal(await page.evaluate(() => localStorage.getItem('map-locked')),'map-locked 2 2');
+  assert.deepEqual(await notes(page),['map-lock-2']);
   await map.bringToFront();
   await map.getByRole('button',{ name: 'Report, locked' }).waitFor();
   await pinned(map);
@@ -917,19 +920,114 @@ test('the PIN page settles a lock, the lock page leaves no second note, and a ne
   await page.goto(base + '/_tt/locked');
   await page.waitForURL(base + '/');
   await map.getByRole('button',{ name: 'Report, locked' }).waitFor();
-  assert.deepEqual(await map.evaluate(() => [...new Set(window.keys)].filter(key => key !== 'map-test')),['map-check']);
+  assert.deepEqual(await map.evaluate(() => [...new Set(window.keys)]),['map-check']);
   await bare(map);
   await page.close();
   await map.close();
-  // The lock opens in another tab, fails there, and this browser has no channel.
-  const alone = await tab('/Orchard',() => { delete window.BroadcastChannel; });
-  await unlock(alone);
-  host.wait['/_tt/logout'] = () => 503;
-  await alone.locator('#info').click();
-  await alone.getByRole('link',{ name: 'Lock Report' }).click({ modifiers: ['ControlOrMeta'] });
-  await alone.getByRole('button',{ name: 'Report, locked' }).waitFor();
-  await bare(alone,true);
-  assert.equal(host.tokens.size,1);
+  // The lock opens in another tab and fails there.  This browser has no channel, or no storage.
+  for (const without of [() => { delete window.BroadcastChannel; }, () => { Object.defineProperty(window,'localStorage',{ get() { throw new Error('blocked'); } }); }]) {
+    host.wait = {};
+    host.tries = 0;
+    host.tokens.clear();
+    const alone = await tab('/Orchard',without);
+    await unlock(alone);
+    host.wait['/_tt/logout'] = () => 503;
+    await alone.locator('#info').click();
+    await alone.getByRole('link',{ name: 'Lock Report' }).click({ modifiers: ['ControlOrMeta'] });
+    await alone.getByRole('button',{ name: 'Report, locked' }).waitFor();
+    await click(alone,'Report, locked');
+    await alone.waitForTimeout(200);
+    assert.equal(await alone.locator('#pin').isVisible(),true);
+    assert.equal(await colored(alone),0);
+    assert.equal(host.tokens.size,1);
+    await alone.close();
+  }
+  assert.deepEqual(host.errors,[]);
+});
+
+test('a lock in the very moment another one is settled isn\u2019t lost', async t => {
+  const { host, tab } = await start(t);
+  // Right before this page takes anything out of the storage or writes there, another window locks.
+  const meanwhile = page => page.evaluate(() => {
+    const { removeItem, setItem } = Storage.prototype;
+    const first = () => { Object.assign(Storage.prototype,{ removeItem, setItem }); localStorage.setItem('map-lock-9','1'); localStorage.setItem('map-locked','map-locked map-lock-9 9 9'); };
+    Storage.prototype.removeItem = function (key) { if (/^map-lock/.test(key)) first(); return removeItem.call(this,key); };
+    Storage.prototype.setItem = function (key, value) { if (key === 'map-settled') first(); return setItem.call(this,key,value); };
+  });
+  for (const older of ['note','words']) {
+    const write = page => older === 'note' ? leave(page,1) : page.evaluate(() => { localStorage.setItem('map-locked',Date.now() + ' 0.5'); });
+    // The host says no to the map, ...
+    let page = await tab();
+    await write(page);
+    let held = hold(host,'/map/access');
+    await page.reload();
+    await held.asked;
+    await meanwhile(page);
+    held.release();
+    await page.waitForFunction(() => localStorage.getItem('map-lock-9'));
+    await page.waitForTimeout(100);
+    assert.deepEqual(await notes(page),['map-lock-9'],older);
+    // ... the map sends the PIN, ...
+    await unlock(page);
+    assert.deepEqual(await notes(page),[]);
+    await write(page);
+    await page.reload();
+    await pinned(page,older === 'note');
+    await click(page,'Report, locked');
+    await meanwhile(page);
+    await page.locator('#pin').pressSequentially(PIN);
+    await page.getByText('closed in the meantime').waitFor();
+    assert.deepEqual(await notes(page),['map-lock-9'],older);
+    await page.reload();
+    await pinned(page);
+    // ... or the PIN page does.
+    await unlock(page);
+    await page.close();
+    host.tokens.clear();
+    page = await tab('/old');
+    await write(page);
+    await meanwhile(page);
+    await page.locator('#pin').fill(PIN);
+    await page.keyboard.press('Enter');
+    await page.getByText('Full Report').waitFor();
+    assert.deepEqual(await notes(page),['map-lock-9'],older);
+    await page.close();
+    page = await tab();
+    await pinned(page);
+    await unlock(page);
+    await page.evaluate(() => { localStorage.clear(); });
+    await page.close();
+    host.tokens.clear();
+    host.tries = 0;
+  }
+  assert.deepEqual(host.errors,[]);
+});
+
+test('the words of a page from before the notes count until they are settled', async t => {
+  const { host, tab } = await start(t);
+  let page = await tab();
+  await unlock(page);
+  await page.close();
+  // Such a page locked, and the host never heard of it.
+  for (const words of ['1798700000000 0.5','map-locked 1798700000001 0.5']) {
+    page = await tab('/Creek');
+    await page.evaluate(words => { localStorage.setItem('map-locked',words); },words);
+    await page.close();
+    page = await tab();
+    await pinned(page,false);
+    await unlock(page);
+    // The words stay where they are, and nobody asks about them again.
+    assert.equal(await page.evaluate(() => localStorage.getItem('map-locked')),words);
+    await page.reload();
+    await until(page,true);
+    await page.close();
+  }
+  // A call to ask again is no lock.
+  page = await tab('/Creek');
+  await page.evaluate(() => { localStorage.setItem('map-locked','map-check 1798700000002 0.5'); });
+  await page.close();
+  page = await tab();
+  await until(page,true);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -963,7 +1061,7 @@ test('a yes that was asked for before a lock opens nothing', async t => {
   await click(page,'Report, locked');
   await held.asked;
   host.tokens.clear();
-  await page.evaluate(() => { localStorage.removeItem('map-locked'); });
+  await page.evaluate(() => { localStorage.removeItem('map-lock-1'); });
   held.release();
   await page.waitForTimeout(500);
   assert.equal(await page.locator('#pin').isVisible(),true);
@@ -996,7 +1094,7 @@ test('a printout, the browser\u2019s own cache and a refused file show nothing t
   // It slept there while somebody locked the report and the host didn\u2019t hear of it.
   await page.evaluate(() => {
     dispatchEvent(new PageTransitionEvent('pagehide',{ persisted: true }));
-    localStorage.setItem('map-locked','map-locked 1 1');
+    localStorage.setItem('map-lock-1','1');
     dispatchEvent(new PageTransitionEvent('pageshow',{ persisted: true }));
   });
   await pinned(page);
@@ -1022,7 +1120,7 @@ test('a printout, the browser\u2019s own cache and a refused file show nothing t
   assert.deepEqual(host.errors,[]);
 });
 
-test('the PIN follows no redirect, and a second one typed meanwhile is dropped', async t => {
+test('the PIN follows no redirect, and one typed meanwhile is the next try after a wrong one', async t => {
   const { host, tab } = await start(t);
   const page = await tab();
   host.wait['/_tt/unlock'] = () => ({ location: '/elsewhere' });
@@ -1038,16 +1136,33 @@ test('the PIN follows no redirect, and a second one typed meanwhile is dropped',
   held.release();
   await page.getByText('That PIN didn\u2019t match').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id),'info');
-  for (const [answer, seen] of [[403,'That PIN didn\u2019t match'],[undefined,'Made-up estimates.']]) {
-    held = hold(host,'/_tt/unlock',answer);
-    await page.locator('#pin').pressSequentially(PIN);
-    await held.asked;
-    await page.locator('#pin').pressSequentially(PIN);
-    held.release();
-    await page.getByText(seen).first().waitFor();
-    assert.equal(await page.locator('#pin').inputValue(),'');
-  }
-  assert.equal(host.asked.filter(path => path.endsWith('/_tt/unlock')).length,4);
+  // Half of one stays in the field, ...
+  held = hold(host,'/_tt/unlock',403);
+  await page.locator('#pin').pressSequentially('1111');
+  await held.asked;
+  await page.locator('#pin').pressSequentially(PIN.slice(0,2));
+  held.release();
+  await page.getByText('That PIN didn\u2019t match').waitFor();
+  held = hold(host,'/_tt/unlock',403);
+  await page.locator('#pin').pressSequentially(PIN.slice(2));
+  await held.asked;
+  // ... a whole one is tried at once, ...
+  await page.locator('#pin').pressSequentially(PIN);
+  held.release();
+  await page.locator('#report .figures').waitFor();
+  assert.equal(await page.locator('#pin').inputValue(),'');
+  // ... and after a right one it goes.
+  await click(page,'Lock Report');
+  await ended(host,page);
+  await click(page,'Report, locked');
+  held = hold(host,'/_tt/unlock');
+  await page.locator('#pin').pressSequentially(PIN);
+  await held.asked;
+  await page.locator('#pin').pressSequentially(PIN);
+  held.release();
+  await page.locator('#report .figures').waitFor();
+  assert.equal(await page.locator('#pin').inputValue(),'');
+  assert.equal(host.asked.filter(path => path.endsWith('/_tt/unlock')).length,6);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -1071,6 +1186,78 @@ test('a tree layer that doesn\u2019t come is named, and a switch asks for it aga
   await until(page,true);
   assert.equal(times(),2);
   assert.equal(await page.getByText('A tree layer is missing').count(),0);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('the focus comes back with the report, or goes to the list its switch was in', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab(), at = () => page.evaluate(() => document.activeElement.closest('#report,#layers')?.id);
+  // The connection goes while the report is on its way.
+  const held = hold(host,'/map/report.json','cut');
+  await click(page,'Report, locked');
+  await page.locator('#pin').pressSequentially(PIN);
+  await held.asked;
+  host.wait['/map/access'] = () => 'cut';
+  held.release();
+  await page.getByText('The report comes back by itself').waitFor();
+  host.wait = {};
+  await page.locator('#report .figures').waitFor();
+  assert.equal(await at(),'report');
+  // The access ends while another tab is in front.
+  await click(page,'Choose Tree Layers');
+  const other = await tab('/Creek');
+  await page.waitForTimeout(200);
+  host.tokens.clear();
+  await page.bringToFront();
+  await page.getByRole('button',{ name: 'Report, locked' }).waitFor();
+  assert.equal(await at(),'layers');
+  await other.close();
+  assert.deepEqual(host.errors,[]);
+});
+
+test('only the newest lock says that it isn\u2019t confirmed', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab();
+  await unlock(page);
+  const held = hold(host,'/_tt/logout',503,true);
+  await click(page,'Lock Report');
+  await held.asked;
+  await page.locator('#info').click();
+  await page.getByRole('link',{ name: 'Lock Report' }).click();
+  await ended(host,page);
+  // The older one gets no answer at all.
+  host.wait['/map/access'] = () => 503;
+  held.release();
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByText('didn\u2019t confirm the lock').count(),0);
+  // The map key has nothing left to offer either.
+  await page.locator('#info').click();
+  await page.keyboard.press('Escape');
+  await bare(page);
+  assert.deepEqual(host.errors,[]);
+});
+
+test('on an upright phone an open tree card makes way for the line that says what is missing', async t => {
+  const { host, tab } = await start(t);
+  const page = await tab();
+  await unlock(page);
+  await click(page,'Close report');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await click(page,'Fit selection');
+  const [x, y] = await page.evaluate(hex => {
+    const c = document.querySelector('canvas'), { data } = c.getContext('2d').getImageData(0,0,c.width,c.height), want = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
+    const i = data.findIndex((_, i) => i % 4 === 0 && want.every((v, j) => Math.abs(data[i+j]-v) < 6))/4, sharp = c.width/c.clientWidth;
+    return [(i % c.width)/sharp,Math.floor(i/c.width)/sharp + 2];
+  },RED);
+  await page.mouse.click(x,y);
+  await page.locator('#detail p').first().waitFor();
+  host.wait['/map/access'] = () => 'cut';
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); });
+  await page.getByText('Report hidden until access can be checked').first().waitFor();
+  assert.equal(await page.locator('#detail').isVisible(),false);
+  assert.equal(await page.locator('#foot').isVisible(),true);
+  host.wait = {};
+  await until(page,true);
   assert.deepEqual(host.errors,[]);
 });
 
@@ -1103,6 +1290,9 @@ test('without the access script the button leads to the full report', async t =>
   // The link that locks is there for an access from elsewhere.
   await page.locator('#info').click();
   assert.equal(await page.getByRole('link',{ name: 'Lock Report' }).isVisible(),true);
+  // It opens no panel here and doesn\u2019t say so.
+  await page.keyboard.press('Escape');
+  for (const name of ['aria-expanded','aria-controls']) assert.equal(await page.locator('#reports').getAttribute(name),null);
   await page.locator('#reports').click();
   await page.waitForURL(base + '/old');
   assert.deepEqual(host.errors,[]);
