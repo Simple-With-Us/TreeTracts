@@ -47,8 +47,19 @@ export function reportAccess(changed) {
     if (announced()) mark(UNSURE,true);
   }
   const doubtful = () => unsure || marked(UNSURE) || announced();
+  // The exact words of the lock note now standing, or null where there is none.
+  function noteValue() {
+    try { return localStorage.getItem(NAME); } catch { return null; }
+  }
   // Only a 401 or the PIN does this.  Other windows hear that the note is gone.
-  function settle() {
+  // Where `expected` is given, an answer that was on its way while a newer lock
+  // wrote its own note must not settle that newer lock:  the note standing now
+  // is no longer the note the answer was about.
+  function settle(expected) {
+    if (expected !== undefined) {
+      const standing = noteValue();
+      if (standing !== null && standing.startsWith(NAME) && standing !== expected) return;
+    }
     unsure = false;
     mark(UNSURE,false);
     if (announced()) mark(NAME,false);
@@ -87,11 +98,12 @@ export function reportAccess(changed) {
     const mine = leave();
     await ending;
     if (mine !== turn) return 'stale';
+    const noted = noteValue();
     let answer = await ask();
     if (mine !== turn) return 'stale';
     // The host may not have heard of the last lock yet, here or in another window.
     // Until it says so itself, only the PIN opens the report.
-    if (answer === 'locked') settle();
+    if (answer === 'locked') settle(noted);
     else if (answer === 'open' && doubtful()) answer = 'locked';
     if (answer === 'open') {
       remember(true);
@@ -129,15 +141,20 @@ export function reportAccess(changed) {
   function lock() {
     leave();
     drop();
-    tell(NAME);
+    const id = tell(NAME);
     doubt(true);
     const mine = ending = (async () => {
       // Closing the page right away must not stop it either.
       try { await host(LOGOUT,{ keepalive: true },undefined,true); } catch { /* the question below tells */ }
       const done = await ask(true) === 'locked';
+      // A newer lock, here or in another window, writes its own note while this
+      // lock is still on its way.  This lock's late 401 must not announce over
+      // that note or settle it:  the newer lock is still unconfirmed.
+      const standing = noteValue();
+      const superseded = standing !== null && standing.startsWith(NAME) && standing !== id;
       // For a window that opened the report while the lock was on its way.
-      if (done) tell(NAME);
-      if (done && ending === mine) settle();
+      if (done && !superseded) tell(NAME);
+      if (done && !superseded && ending === mine) settle();
       return done;
     })();
     return ending;
@@ -149,6 +166,7 @@ export function reportAccess(changed) {
     if (cover) become('covered');
     if (background()) return;
     for (let pause = 250; ; pause = Math.min(2*pause,SLOWEST)) {
+      const noted = noteValue();
       const answer = await ask();
       if (mine !== turn) return;
       if (answer === 'open' && !doubtful()) return become('open');
@@ -156,7 +174,7 @@ export function reportAccess(changed) {
         // Also where this page slept in the browser's own cache during a lock that failed.
         drop();
         if (answer === 'open') return;
-        settle();
+        settle(noted);
         // Others find out by asking.  The access may be back before they do.
         tell(CHECK);
         return;
@@ -178,8 +196,15 @@ export function reportAccess(changed) {
     told = true;
   } catch { /* blocked */ }
   function tell(what) {
-    try { localStorage.setItem(NAME,what + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    const value = what + ' ' + Date.now() + ' ' + Math.random();
+    // A check note shares this key, but it must never replace the note of a
+    // lock that is still unconfirmed:  that note is the pending lock record
+    // every window, and a reload, judges the lock by.
+    if (!(what === CHECK && announced())) {
+      try { localStorage.setItem(NAME,value); } catch { /* blocked */ }
+    }
     channel?.postMessage(what);
+    return value;
   }
   function hear(what) {
     if (String(what).startsWith(CHECK)) {
@@ -197,7 +222,8 @@ export function reportAccess(changed) {
     else if (!announced()) settle();
   });
   // A lock in the full report leads to a map, which can find out how it went.
-  if (announced()) ask().then(answer => { if (answer === 'locked') settle(); });
+  const notedAtStart = noteValue();
+  if (announced()) ask().then(answer => { if (answer === 'locked') settle(notedAtStart); });
 
   // A phone can put the page in the background while it draws the printout.
   addEventListener('beforeprint',() => { printing = true; });

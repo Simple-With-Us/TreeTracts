@@ -38,13 +38,18 @@ export function parseReport(body) {
 
 // A dot is a position in metres, and it can have a figure of its own, such as a height.
 // Numbers follow each other without brackets, because there are many.
+// Nothing but the named keys:  a payload with more in it is not the payload the
+// host promised, however harmless the extra looks.
+const only = (value, keys) => Object.keys(value).every(k => keys.includes(k));
+
 export function parseMarks(body, shape) {
   requireShape(record(body));
   if (shape === 'area') {
-    requireShape(list(body.areas, a => record(a) && text(a.note) && list(a.ring, p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) && a.ring.length > 2));
+    requireShape(only(body,['areas']) && list(body.areas, a => record(a) && only(a,['note','ring']) && text(a.note) && list(a.ring, p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) && a.ring.length > 2));
     return body.areas;
   }
   const { points, values, about, unit } = body;
+  requireShape(only(body,['points','values','about','unit']) && maybe(about) && maybe(unit));
   requireShape(Array.isArray(points) && points.length % 2 === 0 && points.every(Number.isFinite));
   requireShape(values === undefined || (text(about) && text(unit) && values.length === points.length/2 && list(values, v => v === null || Number.isFinite(v))));
   return { points, values, about, unit };

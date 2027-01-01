@@ -740,6 +740,11 @@ if (inline) {
   $('#lock a').addEventListener('click',event => {
     if (!access || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
+    // The public-map lock listener below shares this anchor.  The inline lock
+    // already tells the other windows through access.mjs, in the prefixed
+    // words access.mjs and guard.js read; the public listener must not run
+    // too and replace that note.
+    event.stopImmediatePropagation();
     lock();
   });
 } else if (isPublic) $('#lock').hidden = false;
@@ -750,7 +755,7 @@ if (isPublic) {
   let channel;
   try { channel = new BroadcastChannel(name); } catch { /* unsupported */ }
   const tell = () => {
-    try { localStorage.setItem(name,Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
+    try { localStorage.setItem(name,name + ' ' + Date.now() + ' ' + Math.random()); } catch { /* blocked */ }
     channel?.postMessage(name);
   };
   for (const type of ['click','auxclick']) $('#lock a').addEventListener(type,event => {
