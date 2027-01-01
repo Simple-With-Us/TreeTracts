@@ -1034,7 +1034,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   for (const path of ['','report','//elsewhere.invalid/','/\\elsewhere.invalid/','/\t/elsewhere.invalid/']) {
     forwarding = `data-report-path="${path}" `;
     await page.goto(origin + '/West');
-    await page.getByText(/The map didn’t load/).waitFor();
+    await page.locator('#status',{ hasText: 'The map didn’t load' }).waitFor();
     assert.equal(await page.locator('#open').isVisible(), false);
   }
   forwarding = 'data-public-map="false" ';
