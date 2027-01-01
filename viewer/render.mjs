@@ -247,16 +247,16 @@ function pictures(rasters, heights, changed) {
   }
   return {
     images,
-    load: layers => Promise.all(absent(layers).filter(({ state }) => state !== 'loading').map(ask)),
+    load: (layers, again) => Promise.all(absent(layers).filter(({ state }) => !state || (again && state === 'missing')).map(ask)),
     status: layers => ['missing','loading'].find(state => absent(layers).some(image => image.state === state)),
   };
 }
 
 // layers says how solid each layer is, from 0 for hidden to 1, the ink of the
-// contour lines and the size of the names.  The returned function has two more.  load asks for every picture
-// of a visible layer that is neither there nor on its way, and for pieces that
-// failed.  status is 'missing' or 'loading' while such a picture is, and undefined
-// when all are there.
+// contour lines and the size of the names.  The returned function has two more.
+// load asks for every picture of a visible layer that nobody asked for yet, and
+// with again also for pictures and pieces that failed.  status is 'missing' or
+// 'loading' while such a picture is, and undefined when all are there.
 export function renderer(canvas, data, changed = () => {}) {
   const { images, load, status } = pictures(data.rasters ?? [],data.terrainRange,changed);
   const tiles = tileSets(data.tiles ?? [],changed);
@@ -485,5 +485,5 @@ export function renderer(canvas, data, changed = () => {}) {
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),
     ];
   }
-  return Object.assign(paint,{ status, load(layers) { tiles.retry(); return load(layers); } });
+  return Object.assign(paint,{ status, load(layers, again = true) { if (again) tiles.retry(); return load(layers,again); } });
 }

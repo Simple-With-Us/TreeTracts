@@ -24,7 +24,8 @@ function grid({ name, area: [x0,y0,w,h], matrix = [1,0,0,1,0,0] }, { size, from,
   // The pieces that touch a part of the ground.
   function on(ground) {
     const [l,t,r,b] = bounds(corners(ground).map(back)), found = [];
-    const last = (length, end) => Math.min(Math.ceil(length/size)-1,Math.floor(end/size));
+    // A remainder below a millionth of a piece comes from rounding and is no piece.
+    const last = (length, end) => Math.min(Math.ceil(length/size-1e-6)-1,Math.floor(end/size));
     for (let row = Math.max(0,Math.floor((t-y0)/size)); row <= last(h,b-y0); row++) {
       for (let column = Math.max(0,Math.floor((l-x0)/size)); column <= last(w,r-x0); column++) {
         if (!gone.has(column + '_' + row)) found.push(piece(column,row));

@@ -414,6 +414,12 @@ test('a public map with a missing picture comes back without asking for anything
   }
   await page.goto('https://map.invalid/West');
   await shows('Tract 1','Tract 1','A picture is missing');
+  // Only a switch asks again for what didn't come, never a slider.
+  const tries = asked.length;
+  await layerPanel(page);
+  for (const value of [1,100,99,100,0]) await slide(page,'water',value);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(asked.length, tries);
   await page.evaluate(() => { history.pushState(null,'','/Creek'); dispatchEvent(new PopStateEvent('popstate')); });
   await shows('Creek','','A picture is missing');
   asked.length = 0;
@@ -435,6 +441,39 @@ test('a public map with a missing picture comes back without asking for anything
   await shows('Tract 1','Tract 1','Aerial example');
   assert.equal(asked.length,4);
   assert.deepEqual(errors,[]);
+});
+
+test('a layer that shows for the first time through its slider asks for nothing that failed', async t => {
+  const asked = [], count = key => asked.filter(path => path === key).length;
+  const data = { ...layered, rasters: [['terrain-7.png',[0,0,400,400]],['base.webp',[0,0,400,400]]],
+    tiles: [{ name: 'field-1', area: [0,0,400,400], levels: [{ size: 400, from: .01 }] }] };
+  // The fixture refuses every picture.
+  const page = await fixturePage(t, { width: 900, height: 700 }, (route, pathname) =>
+    pathname === '/map/access' ? route.fulfill({ status: 204 }) : route.fulfill({ json: data }));
+  page.on('request', request => asked.push(new URL(request.url()).pathname));
+  const settled = () => page.waitForFunction(() => document.querySelector('#photo-line').textContent.startsWith('A picture is missing'));
+  const base = '/map/base.webp', piece = '/map/tiles/field-1/0/0_0.webp', terrain = '/map/terrain-7.png';
+  await settled();
+  await layerPanel(page);
+  await page.locator('#relief').check();
+  await slide(page,'relief',100);
+  await page.reload();
+  await settled();
+  await layerPanel(page);
+  asked.length = 0;
+  const comes = (path, act) => Promise.all([page.waitForRequest('**' + path),act()]);
+  await comes(piece,() => page.locator('#relief').check());
+  await settled();
+  // The switch asks again for what failed, but the terrain can't be seen yet.
+  assert.deepEqual([base,piece,terrain].map(count), [1,1,0]);
+  await comes(terrain,() => slide(page,'relief',99));
+  for (const value of [100,50,100,0]) await slide(page,'relief',value);
+  await settled();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual([base,piece,terrain].map(count), [1,1,1]);
+  await comes(piece,() => page.locator('#contour').check());
+  await settled();
+  assert.deepEqual([base,piece,terrain].map(count), [2,2,2]);
 });
 
 test('compact controls and contour captions leave the camera usable through resize and north reset', async t => {
@@ -1064,7 +1103,8 @@ test('a slider fades its layer over the photo, only repaints, and stays in the b
   assert(solid[0] > 200 && solid[1] > 180 && solid[2] < 200 && solid[3] === 255, String(solid));
   // The upper row of the picture has no height, so the photo stays.
   assert.deepEqual((await at(page,300,20)).rgba, [0,0,255,255]);
-  const steps = asked.length, scale = await page.locator('#scale').evaluate(el => el.outerHTML);
+  const scale = await page.locator('#scale').evaluate(el => el.outerHTML);
+  let steps = asked.length;
   await slide(page,'relief',50);
   const half = await ground();
   half.slice(0,3).forEach((v, i) => assert(Math.abs(v - (solid[i]+[0,0,255][i])/2) <= 2, `${half} of ${solid}`));
@@ -1072,6 +1112,20 @@ test('a slider fades its layer over the photo, only repaints, and stays in the b
   assert.deepEqual(await ground(), [0,0,255,255]);
   assert.equal(await page.locator('#relief').isChecked(), true);
   assert.doesNotMatch(await page.locator('#caption').textContent(), /Example terrain/);
+  // A layer that opens at 100 needs its picture once the slider lets it show.
+  assert.equal(asked.length, steps);
+  await page.reload();
+  await photoLine(page,'Aerial example');
+  asked.length = 0;
+  await layerPanel(page);
+  await page.locator('#relief').check();
+  assert(!asked.includes('/map/terrain-7.png'));
+  await slide(page,'relief',0);
+  await page.waitForFunction(() => !document.querySelector('#photo-line').textContent.includes('Loading'));
+  assert(asked.includes('/map/terrain-7.png'));
+  assert.deepEqual(await ground(), solid);
+  steps = asked.length;
+  await slide(page,'relief',100);
 
   // An invisible layer takes no taps.
   const { p } = await at(page,200,200);
@@ -1443,6 +1497,17 @@ test('the ruler and the location stay on the page', async t => {
   await locate.click();
   await page.getByText(/You are about [\d.]+ mi from this map/).waitFor();
   assert.equal(await locate.getAttribute('aria-pressed'), 'false');
+  // With covered ground the map reaches beyond the outlines, and so does the dot.
+  data.covered = [-1000,-1000,4000,4000];
+  await page.reload();
+  await inView(page,'Meadow','');
+  await context.setGeolocation({ latitude: 39.975, longitude: -89.975, accuracy: 5 });
+  await locate.click();
+  await page.waitForFunction(() => {
+    const c = document.querySelector('canvas');
+    return [...c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data].join() === '31,107,255,255';
+  });
+  delete data.covered;
   assert.deepEqual(outside, []);
   // Without the map's place on earth there is no such button.
   delete data.latlon;

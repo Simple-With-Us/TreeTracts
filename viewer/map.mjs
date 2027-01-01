@@ -88,9 +88,9 @@ const list = layerList($('#layers'),picked => {
   if (!model) return;
   $('#only').classList.toggle('hot',list.photoOnly);
   $('#only span').textContent = list.photoOnly ? 'Show Overlays' : 'Photo Only';
-  // A slider only repaints.  A switch may need pictures that aren't there yet.
-  if (picked) load();
-  else captions();
+  // A slider only repaints, unless its layer shows for the first time.  Pictures that
+  // didn't come are asked for again by a switch, never by a slider.
+  load(Boolean(picked));
   schedule();
 });
 function layers() { return list.state(); }
@@ -278,7 +278,7 @@ async function prepare() {
   bounds = [xs,ys].map(v => v.reduce((a,b) => Math.min(a,b))).concat([xs,ys].map(v => v.reduce((a,b) => Math.max(a,b))));
   extras = tools({
     message: $('#message'), ruler: $('#ruler'), locate: $('#locate'), undo: $('#undo'), done: $('#done'),
-    latlon: data.latlon, redraw: schedule, area: () => bounds,
+    latlon: data.latlon, redraw: schedule, area: () => data.covered ? [data.covered[0],data.covered[1],data.covered[0]+data.covered[2],data.covered[1]+data.covered[3]] : bounds,
     show(point) {
       autoFit = false;
       const scale = Math.max(view.scale,2), [x, y] = center(), at = toGround(view,[x,y]);
@@ -290,8 +290,8 @@ async function prepare() {
   model = data; paint = draw; selection = state; outlines = shapes;
 }
 // Only the pictures of the layers that are on.  The map is in use meanwhile.
-function load() {
-  paint.load(layers());
+function load(again = true) {
+  paint.load(layers(),again);
   captions();
 }
 
