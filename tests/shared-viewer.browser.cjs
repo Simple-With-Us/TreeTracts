@@ -355,12 +355,15 @@ test('a map is in use before its pictures arrive, keeps their order and says whe
     await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
     await page.locator('main').waitFor();
   };
-  // Every change of layers tries again.
+  // Every change of layers tries again.  The line stays the same meanwhile.
   asked = 0;
   await layerPanel(page);
+  const done = await page.evaluate(() => window.settled), answered = count => page.waitForFunction(n => window.settled >= n,done+count);
   await page.locator('#contour').check();
+  await answered(1);
   await caption('A picture is missing');
   await page.locator('#contour').uncheck();
+  await answered(2);
   await caption('A picture is missing');
   assert.equal(asked, 2);
 
@@ -530,7 +533,7 @@ test('compact controls and contour captions leave the camera usable through resi
   const toolsLeft = await page.locator('#tools').evaluate(el => el.offsetLeft);
   near(fitted.x, (toolsLeft - 320) / 2);
   await page.getByRole('button', { name: 'Map Key' }).click();
-  await page.getByRole('button', { name: 'Fit selection' }).click();
+  await page.getByRole('button', { name: 'First view' }).click();
   assert.equal(await page.locator('#key').isVisible(), false);
   const center = async () => {
     const bounds = await canvas.boundingBox();
@@ -960,8 +963,17 @@ test('public entrances fit a tract and navigate to the protected report only on 
   await selected('Meadow', '', true);
   assert.equal(await bitmap(), wholeMeadow);
   await canvas.press('ArrowRight');
-  await page.locator('#fit').click();
+  await click('Show All');
   assert.equal(await bitmap(), wholeMeadow);
+  // The house always goes back to what the link opened, and so does its key.
+  await page.locator('#fit').click();
+  await selected('Tract 2', 'Tract 2', true);
+  assert.equal(await bitmap(), fitted);
+  await click('Show All');
+  await selected('Meadow', '', true);
+  await canvas.press('Home');
+  await selected('Tract 2', 'Tract 2', true);
+  assert.equal(await bitmap(), fitted);
   assert.equal(page.url(), link);
   assert.equal(await page.evaluate(() => history.length), steps);
   await page.reload();
@@ -1008,7 +1020,8 @@ test('public entrances fit a tract and navigate to the protected report only on 
   await selected('Tract 2', 'Tract 2', true);
   const without = await bitmap();
   await page.goto(origin + '/unknown');
-  await page.getByText(/Map unavailable/).waitFor();
+  await page.getByText(/This link doesn’t lead to a map/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Try Again' }).count(), 0);
   assert.equal(await page.locator('main').isVisible(), false);
 
   // A property's own field cannot take the place of its name in the list.
@@ -1021,7 +1034,7 @@ test('public entrances fit a tract and navigate to the protected report only on 
   for (const path of ['','report','//elsewhere.invalid/','/\\elsewhere.invalid/','/\t/elsewhere.invalid/']) {
     forwarding = `data-report-path="${path}" `;
     await page.goto(origin + '/West');
-    await page.getByText(/Map unavailable/).waitFor();
+    await page.getByText(/The map didn’t load/).waitFor();
     assert.equal(await page.locator('#open').isVisible(), false);
   }
   forwarding = 'data-public-map="false" ';
@@ -1168,7 +1181,7 @@ test('a slider fades its layer over the photo, only repaints, and stays in the b
   await page.getByRole('button', { name: 'Photo Only' }).click();
   assert.deepEqual(await line(), [0,0,255,255]);
   assert.equal(await page.locator('#caption').textContent(), 'Aerial example');
-  await page.getByRole('button', { name: 'Show Overlays' }).click();
+  await page.getByRole('button', { name: 'Show Layers' }).click();
   assert(near(await line(),[255,255,255,255]), String(await line()));
 });
 
@@ -1384,6 +1397,110 @@ test('only photo pieces on the screen are loaded, sharper ones closer up, and a 
   assert.deepEqual(asked, ['field-1/1/1_1.webp']);
   assert.equal(await page.locator('#lack').textContent(), '');
   assert.deepEqual(errors, []);
+});
+
+// A public map on a connection that the test controls.  The clock is the test's own.
+async function outdoors(t, files = {}) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  const signal = { on: true, maps: 0, pictures: 0 };
+  const data = { ...map, entrances: Object.keys(map.properties).map(property => ({ path: property, property })), rasters: [['sky.webp',[-300,-300,900,900]]] };
+  await page.route('**/*', async route => {
+    const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
+    if (origin !== 'https://map.invalid') return route.abort();
+    if (key === 'map.json') {
+      signal.maps++;
+      await signal.slow;
+      return signal.on ? route.fulfill({ json: data }) : route.abort();
+    }
+    if (key === 'sky.webp') {
+      signal.pictures++;
+      return signal.on ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="red"/></svg>' }) : route.abort();
+    }
+    if (files[key] === null) return route.abort();
+    if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+    return route.fulfill({ contentType: 'text/html', body: String(assets.get('index.html')).replace('<html','<html data-public-map data-report-path="/report/"') });
+  });
+  await page.clock.install();
+  return { page, signal, asked: (what, count) => assert.equal(signal[what],count), until: async (what, count) => { for (let i = 0; signal[what] < count && i < 200; i++) await new Promise(resolve => { setTimeout(resolve,20); }); assert.equal(signal[what],count); } };
+}
+
+test('on a weak signal the map says so, and comes by itself when the signal is back', async t => {
+  const { page, signal, asked, until } = await outdoors(t), status = page.locator('#status');
+  let release;
+  signal.slow = new Promise(resolve => { release = resolve; });
+  await page.goto('https://map.invalid/meadow');
+  await until('maps',1);
+  assert.equal(await status.textContent(),'Loading map…');
+  await page.clock.runFor(8500);
+  assert.match(await status.textContent(),/^Still loading\.\u00a0 The signal may be weak\.$/);
+  // Nothing was stopped or asked for twice.
+  asked('maps',1);
+  signal.on = false;
+  release();
+  const button = page.getByRole('button', { name: 'Try Again' });
+  await button.waitFor();
+  assert.match(await status.textContent(),/^The map didn’t load\.\u00a0 It tries again by itself\./);
+  await page.clock.runFor(5500);
+  await until('maps',2);
+  // The words and the button stay while it tries.
+  assert.equal(await button.isVisible(),true);
+  await page.clock.runFor(12000);
+  asked('maps',2);
+  await page.clock.runFor(4000);
+  await until('maps',3);
+  await button.click();
+  await until('maps',4);
+  await button.waitFor();
+  signal.on = true;
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  await inView(page,'Meadow','');
+  asked('maps',5);
+  // A map that is there is never thrown away.
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  await page.clock.runFor(120000);
+  assert.equal(await page.locator('main').isVisible(),true);
+  asked('maps',5);
+});
+
+test('a picture that didn’t come is asked for again by itself', async t => {
+  const { page, signal, asked, until } = await outdoors(t);
+  await page.addInitScript(() => { window.read = []; new MutationObserver(() => { const words = document.querySelector('#lack')?.textContent; if (words !== undefined && window.read.at(-1) !== words) window.read.push(words); }).observe(document,{ childList: true, subtree: true, characterData: true }); });
+  let release;
+  signal.slow = new Promise(resolve => { release = resolve; });
+  await page.goto('https://map.invalid/meadow');
+  await until('maps',1);
+  release();
+  await page.route('**/sky.webp',route => { signal.pictures++; return route.abort(); });
+  await photoLine(page,'A picture is missing.\u00a0 Trying again…');
+  const before = signal.pictures;
+  await page.clock.runFor(10500);
+  await until('pictures',before+1);
+  await photoLine(page,'A picture is missing.\u00a0 Trying again…');
+  // The next pause is longer, but a signal that comes back ends it.
+  await page.clock.runFor(12000);
+  asked('pictures',before+1);
+  await page.unroute('**/sky.webp');
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  await photoLine(page,'Aerial example');
+  const said = (await page.evaluate(() => window.read)).filter(Boolean);
+  assert.deepEqual(said,['A picture is missing.\u00a0 Trying again…']);
+  const all = signal.pictures;
+  await page.clock.runFor(120000);
+  asked('pictures',all);
+});
+
+test('a page that lacks one of its scripts says so and can be loaded again', async t => {
+  const files = { 'tools.mjs': null }, { page } = await outdoors(t,files);
+  await page.goto('https://map.invalid/meadow');
+  await page.getByText(/The map didn’t load/).waitFor();
+  assert.equal(await page.locator('#status').isVisible(),false);
+  delete files['tools.mjs'];
+  await page.getByRole('button', { name: 'Try Again' }).click();
+  await inView(page,'Meadow','');
+  assert.equal(await page.getByText(/The map didn’t load/).isVisible(),false);
 });
 
 test('the closest look has 48 screen pixels a metre on every screen, and a move between screens keeps the view', async t => {

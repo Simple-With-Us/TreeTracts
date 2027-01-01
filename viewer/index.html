@@ -7,10 +7,11 @@
   <meta name="referrer" content="no-referrer">
   <title>Property Map · TreeTracts</title>
   <link rel="stylesheet" href="/map/map.css">
-  <script type="module" src="/map/map.mjs"></script>
+  <script type="module" src="/map/map.mjs" onerror="document.documentElement.classList.add('stuck')"></script>
 </head>
 <body>
   <p id="status" role="status">Loading map…</p>
+  <p id="stuck" hidden>The map didn’t load.&#160; The signal may be weak. <button class="plain" onclick="location.reload()">Try Again</button></p>
   <main hidden>
     <h1>Property Map</h1>
     <canvas tabindex="0" aria-label="Property map.  Drag or use arrow keys to pan.  Zoom with plus and minus.  Enter opens the notes at the center."></canvas>
@@ -31,7 +32,7 @@
         <button id="minus" aria-label="Zoom out">−</button>
       </div>
       <div class="group" id="pick">
-        <button id="fit" aria-label="Fit selection" title="Back to the first view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>
+        <button id="fit" aria-label="First view" title="Back to the first view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>
         <button id="locate" aria-label="My location" aria-pressed="false" title="My location" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
         <button id="ruler" aria-label="Measure" aria-pressed="false" title="Measure a distance or an area"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></button>
         <button id="stack" aria-label="Map layers" aria-expanded="false" aria-controls="layers" title="Map layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg></button>
@@ -59,14 +60,16 @@
     <aside id="key" tabindex="-1" aria-label="Map key" hidden>
       <button class="close" aria-label="Close map key">×</button>
       <h2>Reading The Map</h2>
-      <p id="sources"></p>
-      <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  <span id="old-ponds">Hollow circles are historical records without mapped banks.  </span>Tap a feature for dates, or move it into the circle with the arrow keys and press Enter.</p>
+      <p id="outline-note"><b>Colored outlines</b> are the mapped properties.<span id="tract-note" hidden>&#160; The thickest one is the tract of this link.</span></p>
+      <p id="parcel-note" hidden><i class="mark line"></i> <b></b>: <span></span></p>
+      <p id="name-note" hidden><i class="mark name">A</i> <b>Owner names</b>: <span></span></p>
+      <div id="tree-note"></div>
+      <p><b>Blue outlines</b> show water seen in photos.  Dashed violet marks a possible older edge.  <span id="old-ponds">Hollow circles are historical records without mapped banks.  </span>Tap a feature for dates<span class="keys">, or move it into the circle with the arrow keys and press Enter</span>.</p>
       <p><b>Arrows</b> show modeled drainage.  Dashes mark uncertain routes or estimates.  A dotted line outside a property shows a separate regional model.  Upstream area may be incomplete.  Routes do not establish channel or pipe locations.</p>
       <p id="ground-note" hidden><b>Terrain colors</b> run from green, about <span></span> ft above sea level or lower, to red, about <span></span> ft or higher.</p>
-      <p><b>Gold areas</b> show modeled low ground.  Terrain colors, contour lines and low spots mark estimated elevations in rust and unresolved terrain in violet.  No pond depths or dry conditions are inferred.</p>
+      <p id="low-note" hidden><b>Gold areas</b> show modeled low ground.  Terrain colors, contour lines and low spots mark estimated elevations in rust and unresolved terrain in violet.  No pond depths or dry conditions are inferred.</p>
       <p>White bars mark dated culverts.  Dashed boxes mark reported search areas.  Crosses indicate inferred crossings.  Solid circles mark modeled boundary flows.</p>
-      <p id="parcel-note" hidden><i class="mark line"></i> <b></b>: <span></span>&#160; The colored outlines of the mapped properties belong to this layer.</p>
-      <p id="name-note" hidden><i class="mark name">A</i> <b>Owner names</b>: <span></span></p>
+      <p id="sources"></p>
       <p id="credits"></p>
       <p id="lock" hidden><a href="/_tt/logout">Lock Report</a></p>
     </aside>

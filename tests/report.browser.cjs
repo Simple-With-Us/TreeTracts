@@ -258,7 +258,7 @@ test('the PIN opens the report in place, and the lock takes away only the report
   assert.match(await page.locator('#caption').textContent(),/Example trees/);
   await click(page,'Photo Only');
   await until(page,false);
-  await click(page,'Show Overlays');
+  await click(page,'Show Layers');
   await until(page,true);
   await click(page,'Close map layers');
   // Each file came once.
@@ -285,7 +285,7 @@ test('a tap tells of the nearest tree, and a lock closes its card', async t => {
   await unlock(page);
   await click(page,'Close report');
   const box = await page.locator('canvas').boundingBox();
-  await click(page,'Fit selection');
+  await click(page,'First view');
   // The tract reaches from 200 to 400 m and its middle stays in the middle of the room for the map.
   const middle = await page.evaluate(() => (document.querySelector('#tools').getBoundingClientRect().left)/2);
   await page.mouse.click(middle,box.height/2);
@@ -1279,7 +1279,7 @@ test('on an upright phone an open tree card makes way for the line that says wha
   await unlock(page);
   await click(page,'Close report');
   await page.setViewportSize({ width: 390, height: 844 });
-  await click(page,'Fit selection');
+  await click(page,'First view');
   const [x, y] = await page.evaluate(hex => {
     const c = document.querySelector('canvas'), { data } = c.getContext('2d').getImageData(0,0,c.width,c.height), want = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
     const i = data.findIndex((_, i) => i % 4 === 0 && want.every((v, j) => Math.abs(data[i+j]-v) < 6))/4, sharp = c.width/c.clientWidth;
