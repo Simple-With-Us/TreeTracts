@@ -194,13 +194,13 @@ export function toGround(view, [x, y]) {
 
 // One drag, wheel or two-finger step.  The gesture anchor follows the fingers.
 // Derive the lower limit from the combined fit so even a narrow screen can zoom out.
-export function moveView(view, from, to, minScale, { factor = 1, turn = 0 } = {}) {
+export function moveView(view, from, to, minScale, { factor = 1, turn = 0, most = 24 } = {}) {
   if (from.length !== 2 || to.length !== 2 ||
-      ![...from, ...to, factor, turn, minScale].every(Number.isFinite) ||
-      factor <= 0 || minScale <= 0 || minScale > 24) {
+      ![...from, ...to, factor, turn, minScale, most].every(Number.isFinite) ||
+      factor <= 0 || minScale <= 0 || minScale > most) {
     throw new RangeError('Invalid map gesture');
   }
-  const scale = Math.min(24, Math.max(minScale, view.scale * factor));
+  const scale = Math.min(most, Math.max(minScale, view.scale * factor));
   const angle = view.angle + turn;
   const [x, y] = rotate(toGround(view, from), angle);
   return { scale, angle, ox: to[0] - x * scale, oy: to[1] - y * scale };

@@ -85,7 +85,7 @@ With the keyboard, arrow keys pan the map and Enter opens the notes inside the c
 
 Fit closes temporary panels, reserves space for the tool buttons and follows viewport changes until the first manual move.  After moving, a change in viewport or caption height keeps the same map point at the center and the same scale.  North only resets rotation.  Print fits the selected property or all properties into the existing bitmap and scales it uniformly on paper.  Closing print preview restores the on-screen view.
 
-Pass the current `target` to `fitView` with the unobscured rectangle in CSS pixels and angle in radians.  Draw every common layer in that view.  Use `moveView` with the old and new pointer centers, the combined fit’s minimum scale and any relative zoom or turn.  Panning changes the camera only.
+Pass the current `target` to `fitView` with the unobscured rectangle in CSS pixels and angle in radians.  Draw every common layer in that view.  Use `moveView` with the old and new pointer centers, the combined fit’s minimum scale and any relative zoom or turn.  `most` is the closest scale in CSS pixels per metre, 24 without it.  The page allows 48 screen pixels per metre on every screen, so a photo with 2.5 cm a pixel shows all its detail.  Panning changes the camera only.
 
 ## Reports And Access
 
