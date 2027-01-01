@@ -162,6 +162,16 @@ small { font-size: 12.5px; color: #4b544e }
 .mark.area { border: 2px solid var(--c); border-radius: 5px; background: color-mix(in srgb,var(--c) 22%,transparent) }
 .mark.low { border: 1.5px solid #aa6200; border-radius: 9px 7px 9px 8px; background: #ffc943 }
 
+/* On every phone the zoom buttons stand at the bottom right, no wider than the others. */
+@media (max-width: 780px), (max-height: 500px) {
+  #zoom { position: fixed; right: var(--right); bottom: var(--bottom); display: grid; border-radius: 10px; background: white; box-shadow: 0 1px 5px #0005; overflow: hidden }
+  #tools #zoom button { border-radius: 0; box-shadow: none }
+  #tools #zoom button + button { box-shadow: inset 0 1px 0 #0003 }
+  main:has(#open:not([hidden])) #zoom { bottom: calc(var(--bottom) + 58px) }
+  #foot { max-width: calc(100% - var(--left) - var(--right) - 54px) }
+  #open { padding: 0 15px 0 12px; font-size: 14px }
+  main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
+}
 /* An upright phone */
 @media (max-width: 780px) and (min-height: 501px) {
   :root { --in: 14px }
@@ -173,8 +183,6 @@ small { font-size: 12.5px; color: #4b544e }
   #pick { order: -1 }
   #pick button:not([hidden]) ~ button { box-shadow: inset 0 1px 0 #0003 }
   #foot { font-size: 12px }
-  main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
-  #open { padding: 0 15px 0 12px; font-size: 14px }
   #message { left: var(--left); right: calc(var(--right) + 56px); top: calc(var(--top) + 58px); margin: 0 }
   aside { left: var(--left); right: var(--right); width: auto; top: auto; bottom: var(--bottom); max-height: min(56%,460px); font-size: 15px }
   /* Under the bar, so that the number keys of the phone never cover it. */
@@ -187,14 +195,6 @@ small { font-size: 12.5px; color: #4b544e }
   main:has(#layers:not([hidden])) :is(#open,#zoom) { display: none }
   main:has(#layers:not([hidden])) #foot { bottom: calc(min(48%,430px) + 10px); max-width: calc(100% - var(--left) - var(--right)) }
   main:has(aside:not([hidden])) :is(#foot,#open,#zoom) { visibility: hidden }
-}
-/* On every phone the zoom buttons stand at the bottom right, no wider than the others. */
-@media (max-width: 780px), (max-height: 500px) {
-  #zoom { position: fixed; right: var(--right); bottom: var(--bottom); display: grid; border-radius: 10px; background: white; box-shadow: 0 1px 5px #0005; overflow: hidden }
-  #tools #zoom button { border-radius: 0; box-shadow: none }
-  #tools #zoom button + button { box-shadow: inset 0 1px 0 #0003 }
-  main:has(#open:not([hidden])) #zoom { bottom: calc(var(--bottom) + 58px) }
-  #foot { max-width: calc(100% - var(--left) - var(--right) - 54px) }
 }
 /* A very low window, such as half of a split screen, has no room for them above each
    other.  In the lowest one two fingers have to do. */
