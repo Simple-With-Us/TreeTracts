@@ -1808,3 +1808,31 @@ test('the PIN page keeps the address, sends the PIN only in its header and expla
   const basic = 'Basic ' + Buffer.from('map:0123').toString('base64');
   assert.deepEqual(sent,Array(5).fill(['GET','https://map.invalid/_tt/unlock',null,basic]));
 });
+
+test('a wrong address shows a page that stands alone and leads to the map', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const missing = readFileSync(join(__dirname,'..','viewer','missing.html'));
+  for (const viewport of [{ width: 320, height: 568 },{ width: 844, height: 390 },{ width: 1280, height: 800 }]) {
+    const page = await browser.newPage({ viewport, javaScriptEnabled: false, serviceWorkers: 'block' });
+    page.setDefaultTimeout(5000);
+    const asked = [];
+    await page.route('**/*', route => {
+      const { pathname } = new URL(route.request().url());
+      asked.push(pathname);
+      return pathname === '/'
+        ? route.fulfill({ contentType: 'text/html', body: '<h1>Example Map</h1>' })
+        : route.fulfill({ status: 404, contentType: 'text/html', body: missing });
+    });
+    const answer = await page.goto('https://map.invalid/meadow/nowhere/at-all?x=1#y');
+    assert.equal(answer.status(),404);
+    await page.getByRole('heading',{ name: 'Page Not Found' }).waitFor();
+    assert.equal(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth && body.scrollHeight <= innerHeight),true);
+    const link = page.getByRole('link',{ name: 'Open the Map' });
+    assert.ok((await link.boundingBox()).height >= 44);
+    await link.click();
+    await page.getByRole('heading',{ name: 'Example Map' }).waitFor();
+    assert.deepEqual(asked,['/meadow/nowhere/at-all','/']);
+    await page.close();
+  }
+});

@@ -82,6 +82,10 @@ The photo is always the ground, and terrain lies on it.  Where no picture cover
 
 `entry.html` is what a host answers with while the report is locked, at the address that was asked for.  It sends the PIN to `/_tt/unlock` in a Basic authorization header, never in the address.  The host answers `ok` and sets its own cookie, and the page reloads with its query and fragment.  A host may change the heading and the link back to the map.  Keep the note about how long the browser stays unlocked in step with the cookie.
 
+## Page For A Wrong Address
+
+`missing.html` is what a host answers with status 404 when somebody opens a page it doesn’t have.  It needs no script and no other file, so it works at any depth and for any host.  Its one link leads to the root.  Give it only to page addresses.  Modules, pictures, map pieces, data files and everything under `/map/` and `/_tt/` keep a short plain 404, because the page reads only their status.
+
 ## Protected Map
 
 Without `data-public-map`, `index.html` is a client for a protected host.  The host must authorize the document, modules, maps, images and report separately.  The client expects a fresh HTTP 204 at `/map/access`, JSON at `/map/map.json` and an explicitly requested JSON response at `/map/report` with a plain `text` field.  A login redirect or an HTML response fails closed.  Keep the existing publisher until real access, report parity, legacy links and rollback have all been verified.
