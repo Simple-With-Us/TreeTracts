@@ -1240,7 +1240,15 @@ test('names of owners stay apart as painted, go with their switch and carry thei
   assert.match(await page.locator('#name-note').textContent(), /Fictional names of July 2031\./);
   await page.keyboard.press('Escape');
 
-  // A printout has the names, and their date below the map.
+  // A printout has the names, and their date below the map.  On the screen every name
+  // is back in its place afterwards, also where a new map would put it elsewhere.
+  await page.mouse.move(195,420);
+  await page.mouse.wheel(0,-400);
+  await page.mouse.down(); await page.mouse.move(120,330,{ steps: 12 }); await page.mouse.up();
+  await page.mouse.move(250,500);
+  await page.mouse.down(); await page.mouse.move(190,410,{ steps: 12 }); await page.mouse.up();
+  const standing = await seen();
+  assert(standing.length);
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
   await page.emulateMedia({ media: 'print' });
   assert((await seen()).length);
@@ -1248,6 +1256,7 @@ test('names of owners stay apart as painted, go with their switch and carry thei
   assert.match(await caption(), /Example names of July 2031/);
   await page.emulateMedia({ media: 'screen' });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  assert.deepEqual(await seen(), standing);
 
   // Without property lines there are no names either.
   await layerPanel(page);
