@@ -479,7 +479,7 @@ export function renderer(canvas, data, changed = () => {}) {
       g.lineWidth = 2*thick; g.stroke(p);
     }
     paint.names = [];
-    layer(layers.names,g => { paint.names = names(g,view,width,height,ground,taken,layers.size); });
+    layer(layers.names,g => { paint.names = names(g,view,width,height,ground,taken,layers.size,Boolean(controls)); });
     return point => [
       ...ponds.hit(point).map(id => data.ponds.find(o => o.id === id).note),
       ...targets.filter(({x,y}) => Math.hypot(x-point[0],y-point[1]) <= 22).map(t => t.note),

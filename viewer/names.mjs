@@ -147,8 +147,9 @@ export function nameLayer(rings, names, area) {
   };
 
   // ground is the part of the map on the screen, taken the rectangles of labels
-  // that are there already.  Adds the rectangle of each name to them.
-  return (g, view, width, height, ground, taken, own = 1) => {
+  // that are there already.  Adds the rectangle of each name to them.  A printout
+  // passes false for remember, so the names keep their places on the screen.
+  return (g, view, width, height, ground, taken, own = 1, remember = true) => {
     g.save();
     g.textAlign = 'center'; g.textBaseline = 'middle';
     // A name that finds no room gets smaller before it waits.
@@ -233,10 +234,9 @@ export function nameLayer(rings, names, area) {
         if (failed.get(part) === key) continue;
         spot = place(part,namesOf(on),key);
         if (!spot) { failed.set(part,key); continue; }
-        for (const p of on) { named.add(p); p.part = part; }
+        for (const p of on) named.add(p);
         if (kept.has(part) && spot !== kept.get(part)) failed.clear();
         kept.delete(part);
-        part.point = spot.point;
         now.push({ part, list: on, spot });
         break;
       }
@@ -253,7 +253,13 @@ export function nameLayer(rings, names, area) {
     parcels.forEach(write);
     // An outline whose shared label found no room may need fewer names by now.
     for (let count = -1; count !== named.size;) { count = named.size; shared.forEach(write); }
-    before = now; made = { scale: view.scale, angle: view.angle, own };
+    if (remember) {
+      for (const { part, list, spot } of now) {
+        part.point = spot.point;
+        for (const parcel of list) parcel.part = part;
+      }
+      before = now; made = { scale: view.scale, angle: view.angle, own };
+    }
     g.restore();
     return shown;
   };

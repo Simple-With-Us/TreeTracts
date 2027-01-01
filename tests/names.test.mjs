@@ -159,6 +159,18 @@ test('a name stays where it is while the map moves, as long as that place is in 
   assert(x > 760 && x < 1000 && x-760 < Number([...seen][0].split(',')[0]), String(x));
 });
 
+test('a printout leaves the names on the screen where they are', () => {
+  const layer = nameLayer([square(0,0,400),square(500,0,300)],[{ ring: 0, name: 'First Owner' },{ rings: [0,1], name: 'Second Owner' }]);
+  const spots = ox => draw(layer,{ ...view, ox, oy: 100 }).shown;
+  // A name that moved along doesn’t stand where a new map would put it, and there is
+  // no room for it at that place on the smaller paper.
+  spots(-246);
+  const first = spots(-134), paper = { ...view, ox: 100, oy: 100, scale: .25 };
+  const [x, printed] = [first,layer(sheet(),paper,400,300,[-400,-400,1200,800],[],1,false)].map(shown => shown.find(s => s.name.includes('First')).x);
+  assert(Math.abs(x+134 - (printed-100)*4) > 20, `${x+134} and ${(printed-100)*4}`);
+  assert.deepEqual(spots(-134), first);
+});
+
 test('an outline that two parcels share names the one that has no other label, in any order', () => {
   const rings = [square(0,0,120,26),square(0,100,100,28)];
   const names = [{ ring: 0, name: 'First Owner' },{ rings: [0,1], name: 'Second Owner' }];
