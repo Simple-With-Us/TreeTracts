@@ -1386,6 +1386,68 @@ test('only photo pieces on the screen are loaded, sharper ones closer up, and a 
   assert.deepEqual(errors, []);
 });
 
+test('the closest look has 48 screen pixels a metre on every screen, and a move between screens keeps the view', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const [deviceScaleFactor, limit] of [[1,48],[1.5,32],[2,24],[3,24]]) {
+    const errors = [], page = await browser.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor, serviceWorkers: 'block' });
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('**/*', route => {
+      const { origin, pathname } = new URL(route.request().url()), key = pathname.slice(5);
+      if (origin !== 'https://map.invalid') return route.abort();
+      if (pathname === '/map/access') return route.fulfill({ status: 204 });
+      if (key === 'map.json') return route.fulfill({ json: layered });
+      if (assets.has(key)) return route.fulfill({ contentType: mime[key.split('.').pop()], body: assets.get(key) });
+      return route.fulfill({ contentType: 'text/html', body: assets.get('index.html') });
+    });
+    await page.goto('https://map.invalid/meadow');
+    await page.locator('main').waitFor();
+    // The scale bar says how many pixels a length takes, like 1,000 ft or 0.5 mi.
+    const scale = async () => {
+      const [width, label] = await page.evaluate(async () => {
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const bar = document.querySelector('#scale');
+        return [parseFloat(bar.style.width),bar.textContent];
+      });
+      const [, length, unit] = label.match(/^([\d.,]+) (ft|mi)$/);
+      return width / (Number(length.replaceAll(',','')) * (unit === 'mi' ? 1609.344 : .3048));
+    };
+    const close = async value => assert(Math.abs(await scale() - value) < .01, `${deviceScaleFactor}: ${await scale()} instead of ${value}`);
+    const first = await scale();
+    for (let i = 0; i < 12; i++) await page.locator('#plus').click();
+    await close(limit);
+    await page.locator('canvas').hover({ position: { x: 300, y: 300 } });
+    await page.mouse.wheel(0,-900);
+    await close(limit);
+    const drag = async () => {
+      await page.mouse.down();
+      await page.mouse.move(340,330,{ steps: 3 });
+      await page.mouse.up();
+    };
+    await drag();
+    await close(limit);
+    if (deviceScaleFactor === 1) {
+      // The window goes to a screen with twice the pixels.  A drag doesn't change the scale there.
+      const device = await page.context().newCDPSession(page);
+      await device.send('Emulation.setDeviceMetricsOverride',{ width: 900, height: 700, deviceScaleFactor: 2, mobile: false });
+      assert.equal(await page.evaluate(() => devicePixelRatio), 2);
+      await drag();
+      await close(48);
+      await page.locator('#plus').click();
+      await close(48);
+      for (let i = 0; i < 2; i++) await page.locator('#minus').click();
+      await close(48/1.6/1.6);
+      for (let i = 0; i < 3; i++) await page.locator('#plus').click();
+      await close(24);
+    }
+    await page.locator('#fit').click();
+    await close(first);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
 test('a photo that fades out at its edge fades the same on every level', async t => {
   const errors = [];
   const browser = await chromium.launch();

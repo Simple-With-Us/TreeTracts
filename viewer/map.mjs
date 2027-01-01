@@ -136,6 +136,10 @@ function fitted(area) {
 function kept(next, size) {
   return model.covered ? keepOn(next,size,model.covered) : keepNear(next,size,bounds);
 }
+// 48 screen pixels a metre give each pixel of a 2.5 cm photo one of its own on every screen.
+function closest() {
+  return 48 / Math.min(2,window.devicePixelRatio || 1);
+}
 function least(angle) {
   return model.covered ? leastScale(viewport(),angle,model.covered) : minimum;
 }
@@ -282,7 +286,7 @@ async function prepare() {
     show(point) {
       autoFit = false;
       const scale = Math.max(view.scale,2), [x, y] = center(), at = toGround(view,[x,y]);
-      view = moveView(view,[x,y],[x,y],least(view.angle),{ factor: scale/view.scale });
+      view = moveView(view,[x,y],[x,y],least(view.angle),{ factor: scale/view.scale, most: Math.max(closest(),view.scale) });
       move([(point[0]-at[0])*Math.cos(view.angle)*scale - (point[1]-at[1])*Math.sin(view.angle)*scale,
         (point[0]-at[0])*Math.sin(view.angle)*scale + (point[1]-at[1])*Math.cos(view.angle)*scale],[0,0]);
     },
@@ -379,7 +383,9 @@ function move(from, to, factor = 1, turn = 0) {
   autoFit = false;
   // A fitted view may start below the limit, and turning may raise it.
   const limit = model.covered ? least(view.angle+turn) : Math.min(minimum,view.scale);
-  view = kept(moveView(view,from,to,limit,{factor,turn}),viewport());
+  // A view that came from a screen with larger pixels stays as close as it is.
+  const most = Math.max(closest(),view.scale);
+  view = kept(moveView(view,from,to,limit,{factor,turn,most}),viewport());
   schedule();
 }
 function zoom(factor, point = center()) { move(point,point,factor); }

@@ -140,6 +140,20 @@ test('drag, pinch, wheel and turn retain the ground anchor even at zoom limits',
   near(view.scale, min);
 });
 
+test('a screen can ask for a closer limit, and the ground stays under the pointer there', () => {
+  const size = { width: 128, height: 166 }, min = fitView(outlines, null, size).scale, position = [-1620, 87];
+  const start = fitView(outlines, 'meadow-bend', size), at = toScreen(start, position);
+  for (const most of [24, 32, 48]) {
+    const view = moveView(start, at, [50,60], min, { factor: 1e6, turn: .4, most });
+    assert.equal(view.scale, most);
+    const [x,y] = toGround(view, [50,60]);
+    near(x, position[0]);
+    near(y, position[1]);
+  }
+  assert.equal(moveView(start, at, at, min, { factor: 1e6 }).scale, 24);
+  for (const most of [NaN, 0, min/2]) assert.throws(() => moveView(start, at, at, min, { most }));
+});
+
 test('no part of the screen leaves the covered ground, turned or not', () => {
   const covered = [-500,-400,2000,1500];
   for (const size of [{ width: 390, height: 780 },{ width: 1280, height: 800 }]) for (const angle of [0,.4,-1.2,Math.PI/2,3]) {
