@@ -32,32 +32,35 @@ canvas:focus-visible { outline: 3px solid #ffe58a; outline-offset: -3px }
 canvas:focus-visible + #aim { display: block }
 
 /* Top left */
-#bar { position: absolute; left: var(--left); top: var(--top); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); width: 304px; max-width: calc(100% - var(--left) - var(--right) - 56px); background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005 }
+#bar { position: absolute; left: var(--left); top: var(--top); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); width: 228px; max-width: calc(100% - var(--left) - var(--right) - 56px); background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005 }
 #bar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 3px 2px; color: var(--green); font-size: 12px; font-weight: 600; line-height: 1.1 }
 #bar button:first-child { border-radius: 10px 0 0 10px }
 #bar button:last-child, #bar button:has(+ [hidden]) { border-radius: 0 10px 10px 0 }
 #bar button + button { box-shadow: inset 1px 0 0 var(--line) }
 #bar svg { width: 18px; height: 18px }
-#bar button:is(.hot,[aria-expanded=true]) { background: var(--green); color: white; box-shadow: none }
-#bar button:not(.hot,[aria-expanded=true]):hover { background: var(--soft) }
-#bar:has(#reports:not([hidden])) { width: 388px }
+#bar button:is([aria-pressed=true],[aria-expanded=true]) { background: var(--green); color: white; box-shadow: none }
+/* A finger would leave this tint behind, and then a button that is off doesn't look it. */
+@media (hover: hover) { #bar button:not([aria-pressed=true],[aria-expanded=true]):hover { background: var(--soft) } }
+#bar:has(#reports:not([hidden])) { width: 304px }
 #reports.open .shackle, #reports:not(.open) .sheet { display: none }
 
 /* Right */
 #tools { position: absolute; right: var(--right); top: var(--top); display: grid; gap: 7px }
 .group { display: contents }
 #tools button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; box-shadow: 0 1px 5px #0005; font-size: 22px; line-height: 1 }
-#tools button:hover { background: var(--soft) }
+@media (hover: hover) { #tools button:hover { background: var(--soft) } }
 #tools button:is([aria-pressed=true],[aria-expanded=true]) { background: var(--green); color: white }
-#north svg { width: 32px; height: 32px; stroke: none }
+/* Green keeps north up.  White lets the map turn. */
+#north svg { width: 34px; height: 34px; stroke-width: 1.7 }
+#north :is(.up,.down) { stroke: none }
 .up { fill: #c22f1e }
 .down { fill: #8b948d }
+#north[aria-pressed=true] .up { fill: white }
+#north[aria-pressed=true] .down { fill: #8fc2ac }
 
 /* Bottom */
 #foot { position: absolute; left: var(--left); bottom: var(--bottom); max-width: calc(100% - var(--left) - var(--right)); padding: 5px 10px 6px; border-radius: 8px; background: #1b1f1ae6; color: white; font-size: 12.5px; line-height: 1.3; pointer-events: none }
-#foot > div { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px }
 #scale { display: block; padding-bottom: 3px; border-bottom: 4px solid white; white-space: nowrap }
-#compass > span { display: inline-block }
 #foot p { margin-top: 5px }
 #foot p:not(:has(> :not(:empty))) { display: none }
 #selection:not([hidden])::after { content: " · " }
@@ -65,8 +68,8 @@ canvas:focus-visible + #aim { display: block }
 #open:hover { background: #11543e }
 
 /* A message about the ruler or the location */
-main:has(#reports:not([hidden])) #message { --bar: 400px }
-#message { position: absolute; top: var(--top); left: calc(var(--left) + var(--bar,316px)); right: calc(var(--right) + 56px); margin: 0 auto; width: fit-content; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 7px 10px 7px 14px; border-radius: 9px; background: #1b1f1aee; color: white; font-size: 14px }
+main:has(#reports:not([hidden])) #message { --bar: 316px }
+#message { position: absolute; top: var(--top); left: calc(var(--left) + var(--bar,240px)); right: calc(var(--right) + 56px); margin: 0 auto; width: fit-content; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 7px 10px 7px 14px; border-radius: 9px; background: #1b1f1aee; color: white; font-size: 14px }
 #message button { min-height: 36px; padding: 0 12px; border: 1px solid #fff8; border-radius: 6px; background: none; color: white }
 
 /* Panels */
@@ -162,15 +165,13 @@ small { font-size: 12.5px; color: #4b544e }
 /* An upright phone */
 @media (max-width: 780px) and (min-height: 501px) {
   :root { --in: 14px }
-  #bar { width: 232px }
-  #bar:has(#reports:not([hidden])) { width: 306px }
+  #bar { width: 192px }
+  #bar:has(#reports:not([hidden])) { width: 256px }
   #tools { top: calc(var(--top) + 58px); justify-items: end }
   .group { display: grid; background: white; border-radius: 10px; box-shadow: 0 1px 5px #0005; overflow: hidden }
   #tools .group button { border-radius: 0; box-shadow: none }
   #pick { order: -1 }
   #pick button:not([hidden]) ~ button { box-shadow: inset 0 1px 0 #0003 }
-  #zoom { grid-template-columns: 44px 44px }
-  #tools #zoom button + button { box-shadow: inset 1px 0 0 #0003 }
   #foot { font-size: 12px }
   main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
   #open { padding: 0 15px 0 12px; font-size: 14px }
@@ -187,6 +188,22 @@ small { font-size: 12.5px; color: #4b544e }
   main:has(#layers:not([hidden])) #foot { bottom: calc(min(48%,430px) + 10px); max-width: calc(100% - var(--left) - var(--right)) }
   main:has(aside:not([hidden])) :is(#foot,#open,#zoom) { visibility: hidden }
 }
+/* On every phone the zoom buttons stand at the bottom right, no wider than the others. */
+@media (max-width: 780px), (max-height: 500px) {
+  #zoom { position: fixed; right: var(--right); bottom: var(--bottom); display: grid; border-radius: 10px; background: white; box-shadow: 0 1px 5px #0005; overflow: hidden }
+  #tools #zoom button { border-radius: 0; box-shadow: none }
+  #tools #zoom button + button { box-shadow: inset 0 1px 0 #0003 }
+  main:has(#open:not([hidden])) #zoom { bottom: calc(var(--bottom) + 58px) }
+  #foot { max-width: calc(100% - var(--left) - var(--right) - 54px) }
+}
+/* A very low window, such as half of a split screen, has no room for them above each
+   other.  In the lowest one two fingers have to do. */
+@media (max-height: 320px) {
+  #zoom { grid-auto-flow: column }
+  #tools #zoom button + button { box-shadow: inset 1px 0 0 #0003 }
+  #foot { max-width: calc(100% - var(--left) - var(--right) - 98px) }
+}
+@media (max-height: 265px) { #zoom { display: none } }
 /* While a slider moves, only its own row covers the map. */
 @media (max-width: 780px), (max-height: 500px) {
   #layers.sliding { background: none; box-shadow: none }
@@ -196,10 +213,9 @@ small { font-size: 12.5px; color: #4b544e }
 /* A phone on its side */
 @media (max-height: 500px) {
   :root { --in: 10px }
-  #bar { width: 270px }
-  #bar:has(#reports:not([hidden])) { width: 318px }
-  #tools { grid-template-columns: repeat(6,44px); justify-content: end; gap: 5px }
-  #north { grid-column: 6 }
+  #bar { width: 204px }
+  #bar:has(#reports:not([hidden])) { width: 264px }
+  #tools { grid-auto-flow: column; grid-auto-columns: 44px; justify-content: end; gap: 5px }
   #message { left: var(--left); right: auto; top: calc(var(--top) + 56px); margin: 0; max-width: 46% }
   aside { top: calc(var(--top) + 54px); max-height: calc(100% - var(--top) - var(--bottom) - 54px); width: min(340px,48%) }
   /* The number keys leave only the top, so the field and the answer are all there. */
@@ -223,23 +239,22 @@ small { font-size: 12.5px; color: #4b544e }
 @media (max-height: 500px) and (max-width: 680px) {
   #bar { max-width: calc(100% - var(--left) - var(--right) - 150px) }
   #report.asking { width: min(420px,100% - var(--left) - var(--right) - 150px) }
-  #tools { grid-template-columns: repeat(3,44px) }
-  #north { grid-column: 3 }
+  #tools { grid-auto-flow: row; grid-template-columns: repeat(3,44px) }
+  #north { grid-column: -2 }
 }
 @media (max-height: 500px) and (max-width: 460px) {
-  #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 56px) }
+  #bar { width: 192px; max-width: calc(100% - var(--left) - var(--right) - 56px) }
   #report.asking { width: min(420px,100% - var(--left) - var(--right) - 56px) }
   #tools { grid-template-columns: 44px }
-  #north { grid-column: 1 }
 }
 @media (max-height: 430px) and (max-width: 460px) {
-  #bar { width: 220px; max-width: calc(100% - var(--left) - var(--right) - 103px) }
+  #bar { width: 192px; max-width: calc(100% - var(--left) - var(--right) - 103px) }
   #report.asking { width: min(420px,100% - var(--left) - var(--right) - 103px) }
   #bar button { font-size: 11px }
   #tools { grid-template-columns: 44px 44px }
 }
 @media (max-width: 359px) {
-  #bar { width: 200px }
+  #bar { width: 180px }
   #bar:has(#reports:not([hidden])) { width: 240px }
   #bar button { font-size: 11px }
   #open { font-size: 13px; padding: 0 12px 0 10px }
