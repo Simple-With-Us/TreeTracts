@@ -813,11 +813,18 @@ test('the controls name no property, keep apart and stay on the screen at every 
     await page.getByRole('button', { name: 'Close map layers' }).click();
   }
   // In a low window the zoom buttons are side by side, and in the lowest one they are
-  // gone and the foot gets their room.  It never runs under Open Report.
-  for (const open of [true,false]) {
-    await page.locator('#open').evaluate((el, open) => { el.hidden = !open; }, open);
-    for (const [height, zoom, free] of [[420,'above',54],[320,'beside',98],[300,'beside',98],[260,'gone',0]]) {
-      await page.setViewportSize({ width: 440, height });
+  // gone and the foot gets their room.  It never runs under Open Report, in a wide font
+  // either, which the wider spacing stands for.
+  const room = () => page.locator('#foot').evaluate(el => {
+    el.style.width = '999px';
+    const { width } = el.getBoundingClientRect();
+    el.style.width = '';
+    return width;
+  });
+  for (const [open, spacing] of [[true,''],[true,'2px'],[false,'']]) {
+    await page.locator('#open').evaluate((el, [open, spacing]) => { el.hidden = !open; el.style.letterSpacing = spacing; }, [open,spacing]);
+    for (const [width, height, zoom, free, kept] of [[440,420,'above',54,154],[440,320,'beside',98,154],[440,300,'beside',98,154],[440,260,'gone',0,154],[340,420,'above',54,140]]) {
+      await page.setViewportSize({ width, height });
       const [plus, minus, foot, report] = await page.evaluate(() => {
         const foot = document.querySelector('#foot');
         foot.style.width = '999px';
@@ -825,26 +832,26 @@ test('the controls name no property, keep apart and stay on the screen at every 
         foot.style.width = '';
         return boxes;
       });
-      const at = `at ${height}${open ? ' with Open Report' : ''}`;
+      const at = `at ${width} by ${height}${open ? ` with Open Report${spacing && ' in a wide font'}` : ''}`;
       if (zoom === 'gone') assert.deepEqual([plus,minus], [null,null], at);
       else if (zoom === 'beside') assert(plus.top === minus.top && minus.left >= plus.right, `zoom isn't side by side ${at}`);
       else assert(plus.left === minus.left && minus.top >= plus.bottom, `zoom isn't one above the other ${at}`);
-      assert.equal(foot.width, 440 - 20 - (open ? 154 : free), `room for the foot ${at}`);
-      if (open) assert(foot.right <= report.left, `the foot runs under Open Report ${at}`);
+      assert.equal(foot.width, width - 20 - (open ? kept : free), `room for the foot ${at}`);
+      if (open) {
+        assert(foot.right <= report.left, `the foot runs under Open Report ${at}`);
+        assert(await page.locator('#open').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), `Open Report is too small for its words ${at}`);
+      }
     }
   }
-  // While the layer list is open on an upright phone, Open Report is away and the foot has
-  // the whole width above the list.
+  // While the layer list is open on a phone, Open Report is away and the foot keeps no room
+  // for it.  On an upright one the foot has the whole width above the list.
   await page.locator('#open').evaluate(el => { el.hidden = false; });
-  await page.setViewportSize({ width: 390, height: 844 });
   await layerPanel(page);
-  assert.equal(await page.locator('#open').isVisible(), false);
-  assert.equal(await page.locator('#foot').evaluate(el => {
-    el.style.width = '999px';
-    const { width } = el.getBoundingClientRect();
-    el.style.width = '';
-    return width;
-  }), 390 - 28);
+  for (const [width, height, free] of [[390,844,28],[340,640,28],[844,390,20 + 54],[340,420,20 + 54]]) {
+    await page.setViewportSize({ width, height });
+    assert.equal(await page.locator('#open').isVisible(), false);
+    assert.equal(await room(), width - free, `room for the foot beside the layer list at ${width} by ${height}`);
+  }
 });
 
 test('print media exit restores the camera with early or missing afterprint and allows gestures', async t => {
