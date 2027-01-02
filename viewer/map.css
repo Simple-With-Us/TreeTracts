@@ -64,7 +64,7 @@ canvas:focus-visible + #aim { display: block }
 #foot p { margin-top: 5px }
 #foot p:not(:has(> :not(:empty))) { display: none }
 #selection:not([hidden])::after { content: " · " }
-#open { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; background: var(--green); color: white; font-weight: 600; box-shadow: 0 2px 10px #0007 }
+#open { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 14px; border-radius: 24px; background: var(--green); color: white; font-weight: 600; box-shadow: 0 2px 10px #0007 }
 #open:hover { background: #11543e }
 
 /* A message about the ruler or the location */
