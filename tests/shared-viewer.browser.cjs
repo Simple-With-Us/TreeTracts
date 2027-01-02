@@ -813,16 +813,17 @@ test('the controls name no property, keep apart and stay on the screen at every 
     await page.getByRole('button', { name: 'Close map layers' }).click();
   }
   // In a low window the zoom buttons are side by side, and in the lowest one they are
-  // gone and the foot gets their room.  It never runs under Open Report, in a wide font
-  // either, which the wider spacing stands for.
+  // gone and the foot gets their room.  It never runs under Open Report, whose words stay
+  // inside it in a wide font too, which the wider spacing stands for, and in a large one,
+  // such as the smallest size a visitor allows in the browser.
   const room = () => page.locator('#foot').evaluate(el => {
     el.style.width = '999px';
     const { width } = el.getBoundingClientRect();
     el.style.width = '';
     return width;
   });
-  for (const [open, spacing] of [[true,''],[true,'2px'],[false,'']]) {
-    await page.locator('#open').evaluate((el, [open, spacing]) => { el.hidden = !open; el.style.letterSpacing = spacing; }, [open,spacing]);
+  for (const [open, font, style] of [[true,'',''],[true,' in a wide font','letter-spacing: 2px'],[true,' in a large font','font-size: 24px'],[false,'','']]) {
+    await page.locator('#open').evaluate((el, [open, style]) => { el.hidden = !open; el.style.cssText = style; }, [open,style]);
     for (const [width, height, zoom, free, kept] of [[440,420,'above',54,154],[440,320,'beside',98,154],[440,300,'beside',98,154],[440,260,'gone',0,154],[340,420,'above',54,140]]) {
       await page.setViewportSize({ width, height });
       const [plus, minus, foot, report] = await page.evaluate(() => {
@@ -832,13 +833,14 @@ test('the controls name no property, keep apart and stay on the screen at every 
         foot.style.width = '';
         return boxes;
       });
-      const at = `at ${width} by ${height}${open ? ` with Open Report${spacing && ' in a wide font'}` : ''}`;
+      const at = `at ${width} by ${height}${open ? ` with Open Report${font}` : ''}`;
       if (zoom === 'gone') assert.deepEqual([plus,minus], [null,null], at);
       else if (zoom === 'beside') assert(plus.top === minus.top && minus.left >= plus.right, `zoom isn't side by side ${at}`);
       else assert(plus.left === minus.left && minus.top >= plus.bottom, `zoom isn't one above the other ${at}`);
       assert.equal(foot.width, width - 20 - (open ? kept : free), `room for the foot ${at}`);
       if (open) {
         assert(foot.right <= report.left, `the foot runs under Open Report ${at}`);
+        if (minus) assert(minus.bottom <= report.top, `Open Report reaches the zoom ${at}`);
         assert(await page.locator('#open').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), `Open Report is too small for its words ${at}`);
       }
     }
