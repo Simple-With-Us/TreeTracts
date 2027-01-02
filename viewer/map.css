@@ -64,7 +64,7 @@ canvas:focus-visible + #aim { display: block }
 #foot p { margin-top: 5px }
 #foot p:not(:has(> :not(:empty))) { display: none }
 #selection:not([hidden])::after { content: " · " }
-#open { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px 0 14px; border-radius: 24px; background: var(--green); color: white; font-weight: 600; box-shadow: 0 2px 10px #0007 }
+#open { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 14px; border-radius: 24px; background: var(--green); color: white; font-weight: 600; box-shadow: 0 2px 10px #0007 }
 #open:hover { background: #11543e }
 
 /* A message about the ruler or the location */
@@ -162,6 +162,18 @@ small { font-size: 12.5px; color: #4b544e }
 .mark.area { border: 2px solid var(--c); border-radius: 5px; background: color-mix(in srgb,var(--c) 22%,transparent) }
 .mark.low { border: 1.5px solid #aa6200; border-radius: 9px 7px 9px 8px; background: #ffc943 }
 
+/* On every phone the zoom buttons stand at the bottom right, no wider than the others. */
+@media (max-width: 780px), (max-height: 500px) {
+  #zoom { position: fixed; right: var(--right); bottom: var(--bottom); display: grid; border-radius: 10px; background: white; box-shadow: 0 1px 5px #0005; overflow: hidden }
+  #tools #zoom button { border-radius: 0; box-shadow: none }
+  #tools #zoom button + button { box-shadow: inset 0 1px 0 #0003 }
+  main:has(#open:not([hidden])) #zoom { bottom: calc(var(--bottom) + 62px) }
+  #foot { max-width: calc(100% - var(--left) - var(--right) - 54px) }
+  /* In a wide or large font its words go on two lines and it gets taller, so it never
+     reaches the foot.  While the layer list is open it is away and needs no room. */
+  #open { max-width: 146px; padding: 2px 15px 2px 12px; font-size: 14px; line-height: 1.2 }
+  main:has(#open:not([hidden])):has(#layers[hidden]) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
+}
 /* An upright phone */
 @media (max-width: 780px) and (min-height: 501px) {
   :root { --in: 14px }
@@ -173,8 +185,6 @@ small { font-size: 12.5px; color: #4b544e }
   #pick { order: -1 }
   #pick button:not([hidden]) ~ button { box-shadow: inset 0 1px 0 #0003 }
   #foot { font-size: 12px }
-  main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 154px) }
-  #open { padding: 0 15px 0 12px; font-size: 14px }
   #message { left: var(--left); right: calc(var(--right) + 56px); top: calc(var(--top) + 58px); margin: 0 }
   aside { left: var(--left); right: var(--right); width: auto; top: auto; bottom: var(--bottom); max-height: min(56%,460px); font-size: 15px }
   /* Under the bar, so that the number keys of the phone never cover it. */
@@ -188,14 +198,6 @@ small { font-size: 12.5px; color: #4b544e }
   main:has(#layers:not([hidden])) #foot { bottom: calc(min(48%,430px) + 10px); max-width: calc(100% - var(--left) - var(--right)) }
   main:has(aside:not([hidden])) :is(#foot,#open,#zoom) { visibility: hidden }
 }
-/* On every phone the zoom buttons stand at the bottom right, no wider than the others. */
-@media (max-width: 780px), (max-height: 500px) {
-  #zoom { position: fixed; right: var(--right); bottom: var(--bottom); display: grid; border-radius: 10px; background: white; box-shadow: 0 1px 5px #0005; overflow: hidden }
-  #tools #zoom button { border-radius: 0; box-shadow: none }
-  #tools #zoom button + button { box-shadow: inset 0 1px 0 #0003 }
-  main:has(#open:not([hidden])) #zoom { bottom: calc(var(--bottom) + 58px) }
-  #foot { max-width: calc(100% - var(--left) - var(--right) - 54px) }
-}
 /* A very low window, such as half of a split screen, has no room for them above each
    other.  In the lowest one two fingers have to do. */
 @media (max-height: 320px) {
@@ -203,7 +205,10 @@ small { font-size: 12.5px; color: #4b544e }
   #tools #zoom button + button { box-shadow: inset 1px 0 0 #0003 }
   #foot { max-width: calc(100% - var(--left) - var(--right) - 98px) }
 }
-@media (max-height: 265px) { #zoom { display: none } }
+@media (max-height: 265px) {
+  #zoom { display: none }
+  #foot { max-width: calc(100% - var(--left) - var(--right)) }
+}
 /* While a slider moves, only its own row covers the map. */
 @media (max-width: 780px), (max-height: 500px) {
   #layers.sliding { background: none; box-shadow: none }
@@ -257,8 +262,8 @@ small { font-size: 12.5px; color: #4b544e }
   #bar { width: 180px }
   #bar:has(#reports:not([hidden])) { width: 240px }
   #bar button { font-size: 11px }
-  #open { font-size: 13px; padding: 0 12px 0 10px }
-  main:has(#open:not([hidden])) #foot { max-width: calc(100% - var(--left) - var(--right) - 140px) }
+  #open { max-width: 135px; font-size: 13px; padding: 2px 12px 2px 10px }
+  main:has(#open:not([hidden])):has(#layers[hidden]) #foot { max-width: calc(100% - var(--left) - var(--right) - 140px) }
 }
 #paper { display: none }
 @media print {
